@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">HoleRord</string>
+    <string name="notif_channel_new_mail">New Mail</string>
+    <string name="notif_channel_new_mail_desc">Notifications for incoming emails</string>
+</resources>

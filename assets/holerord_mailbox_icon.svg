@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" fill="none">
+  <!-- HoleRord Mailbox Mark — designed for coral #FF5757 squircle logo -->
+
+  <!-- Post -->
+  <path
+    d="M 111,178 L 145,178 L 145,206 A 12,12 0 0 1 133,218 L 123,218 A 12,12 0 0 1 111,206 Z"
+    fill="#FFFFFF"
+    fill-opacity="0.48" />
+
+  <!-- Rear mailbox barrel (seamless non-overlapping seam along front arch) -->
+  <path
+    d="M 92,68 L 164,68 A 48,48 0 0 1 212,116 L 212,160 A 18,18 0 0 1 194,178 L 122,178 A 18,18 0 0 0 140,160 L 140,116 A 48,48 0 0 0 92,68 Z"
+    fill="#FFFFFF"
+    fill-opacity="0.38" />
+
+  <!-- Front rounded-arch mailbox door with transparent mail slot & latch cutouts -->
+  <path
+    fill-rule="evenodd"
+    clip-rule="evenodd"
+    d="M 44,116 A 48,48 0 0 1 140,116 L 140,160 A 18,18 0 0 1 122,178 L 62,178 A 18,18 0 0 1 44,160 Z
+       M 73,108 L 111,108 A 7,7 0 0 1 111,122 L 73,122 A 7,7 0 0 1 73,108 Z
+       M 84,142 L 100,142 A 5,5 0 0 1 100,152 L 84,152 A 5,5 0 0 1 84,142 Z"
+    fill="#FFFFFF" />
+
+  <!-- Raised notification flag -->
+  <path
+    d="M 171,126 L 171,43 A 9,9 0 0 1 180,34 L 211,34 A 9,9 0 0 1 220,43 L 220,53 A 9,9 0 0 1 211,62 L 185,62 L 185,126 Z"
+    fill="#FFFFFF" />
+  <circle cx="178" cy="126" r="11" fill="#FFFFFF" />
+</svg>

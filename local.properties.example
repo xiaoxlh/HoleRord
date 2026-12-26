@@ -1,0 +1,10 @@
+# Copy this file to local.properties and adjust paths/values for your environment.
+sdk.dir=C\:\\Users\\YOUR_USER\\AppData\\Local\\Android\\Sdk
+
+# Optional: Microsoft Entra public client ID for Outlook / Microsoft 365 Device Code OAuth 2.0.
+# Leave empty if users should enter their own Client ID inside the app.
+OUTLOOK_OAUTH_CLIENT_ID=
+
+# Optional (debug builds only): Google Cloud Android OAuth Client ID for Gmail PKCE.
+# Release builds default to Gmail App Passwords.
+GMAIL_OAUTH_CLIENT_ID=
