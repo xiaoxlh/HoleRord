@@ -1,41 +1,67 @@
 package com.xiaoxlh.holerord.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items as lazyItems
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.rotary.onRotaryScrollEvent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
-import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.ButtonGroup
 import androidx.wear.compose.material3.CardDefaults
 import androidx.wear.compose.material3.CircularProgressIndicator
@@ -66,6 +92,8 @@ import com.xiaoxlh.holerord.ui.theme.HoleRordColors
 import com.xiaoxlh.holerord.ui.theme.WatchMetrics
 import com.xiaoxlh.holerord.ui.theme.rememberAdaptiveTransformationSpec
 import com.xiaoxlh.holerord.vm.HoleRordUiState
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 @Composable
 fun InboxScreen(
@@ -84,11 +112,17 @@ fun InboxScreen(
 ) {
     val s = appStrings()
     val listState = rememberTransformingLazyColumnState()
+    val scope = rememberCoroutineScope()
     val spec = rememberAdaptiveTransformationSpec(metrics)
     val folderTitle = localizedFolderName(state.activeFolder, s)
     val isDraftsFolder = state.activeFolder?.role == FolderRole.DRAFTS
     val unread = state.messages.count { !it.isRead }
     var folderPickerExpanded by remember { mutableStateOf(false) }
+    var rootOrigin by remember { mutableStateOf(Offset.Zero) }
+    var rootWidthPx by remember { mutableIntStateOf(0) }
+    var rootHeightPx by remember { mutableIntStateOf(0) }
+    var anchorCenterX by remember { mutableIntStateOf(0) }
+    var anchorBottomY by remember { mutableIntStateOf(0) }
     val chevronRotation by animateFloatAsState(
         targetValue = if (folderPickerExpanded) 180f else 0f,
         label = "folderChevron"
@@ -98,10 +132,19 @@ fun InboxScreen(
         folderPickerExpanded = false
     }
 
-    AdaptiveScreenScaffold(
-        metrics = metrics,
-        scrollState = listState
-    ) { contentPadding ->
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                rootOrigin = coords.positionInWindow()
+                rootWidthPx = coords.size.width
+                rootHeightPx = coords.size.height
+            }
+    ) {
+        AdaptiveScreenScaffold(
+            metrics = metrics,
+            scrollState = listState
+        ) { contentPadding ->
         TransformingLazyColumn(
             state = listState,
             contentPadding = contentPadding,
@@ -131,6 +174,11 @@ fun InboxScreen(
                                 horizontalArrangement = Arrangement.Center,
                                 modifier = Modifier
                                     .weight(1f, fill = false)
+                                    .onGloballyPositioned { coords ->
+                                        val pos = coords.positionInWindow()
+                                        anchorCenterX = (pos.x - rootOrigin.x + coords.size.width / 2f).roundToInt()
+                                        anchorBottomY = (pos.y - rootOrigin.y + coords.size.height).roundToInt()
+                                    }
                                     .clip(RoundedCornerShape(16.dp))
                                     .background(
                                         if (folderPickerExpanded) {
@@ -221,74 +269,16 @@ fun InboxScreen(
                 }
             }
 
-            if (folderPickerExpanded && state.folders.isNotEmpty()) {
-                items(state.folders, key = { "folder_pick_${it.remoteName}" }) { folder ->
-                    val isSelected = folder.remoteName == state.activeFolder?.remoteName
-                    val badge = if (folder.role == FolderRole.DRAFTS) state.drafts.size else folder.unreadCount
-                    FilledTonalButton(
-                        onClick = {
-                            folderPickerExpanded = false
-                            onSelectFolder(folder)
-                        },
-                        transformation = SurfaceTransformation(spec),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .transformedHeight(this, spec),
-                        colors = if (isSelected) {
-                            ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                secondaryContentColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
-                                iconColor = MaterialTheme.colorScheme.primary
-                            )
-                        } else {
-                            ButtonDefaults.filledTonalButtonColors(
-                                containerColor = HoleRordColors.Surface,
-                                contentColor = HoleRordColors.OnSurface
-                            )
-                        },
-                        icon = {
-                            Icon(
-                                painter = painterResource(iconForFolderRole(folder.role)),
-                                contentDescription = null,
-                                tint = if (isSelected) MaterialTheme.colorScheme.primary else HoleRordColors.OnSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = localizedFolderName(folder, s),
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        secondaryLabel = if (badge > 0) {
-                            {
-                                Text(
-                                    text = s.unreadCount(badge),
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (isSelected) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
-                                    } else {
-                                        MaterialTheme.colorScheme.primary
-                                    }
-                                )
-                            }
-                        } else null
-                    )
-                }
-            }
-
-            // WearM3 Expressive 3-icon ButtonGroup: Compose (soft tonal accent), Search, Refresh
+            // WearM3 Expressive 3-icon ButtonGroup: Compose (solid accent), Search, Refresh
             item {
                 val cInteraction = remember { MutableInteractionSource() }
                 val sInteraction = remember { MutableInteractionSource() }
                 val rInteraction = remember { MutableInteractionSource() }
-                val composeIconTint = if (MaterialTheme.colorScheme.primary.luminance() < 0.18f) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
+                val primaryColor = MaterialTheme.colorScheme.primary
+                val composeIconTint = if (primaryColor.luminance() > 0.42f) {
+                    Color(0xFF141416)
                 } else {
-                    MaterialTheme.colorScheme.primary
+                    Color(0xFFFFFFFF)
                 }
                 ButtonGroup(
                     transformation = SurfaceTransformation(spec),
@@ -303,7 +293,7 @@ fun InboxScreen(
                             .weight(1f)
                             .animateWidth(cInteraction),
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            containerColor = primaryColor,
                             contentColor = composeIconTint
                         )
                     ) {
@@ -543,6 +533,170 @@ fun InboxScreen(
                             )
                         }
                     )
+                }
+            }
+            if ((isDraftsFolder && state.drafts.size >= 3) || (!isDraftsFolder && state.messages.size >= 3)) {
+                item(key = "scroll_to_top") {
+                    FilledTonalButton(
+                        onClick = { scope.launch { listState.animateScrollToItem(0) } },
+                        transformation = SurfaceTransformation(spec),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .transformedHeight(this, spec),
+                        icon = {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_chevron_down),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .graphicsLayer { rotationZ = 180f }
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = s.backToTop,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+        // Transparent click-outside catcher (no dim scrim)
+        val dismissInteraction = remember { MutableInteractionSource() }
+        if (folderPickerExpanded && state.folders.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = dismissInteraction,
+                        indication = null
+                    ) { folderPickerExpanded = false }
+            )
+        }
+
+        // Compact anchored folder dropdown glued directly beneath the folder button with crown scroll
+        val density = LocalDensity.current
+        val dropdownWidth = (metrics.screenWidthDp * 0.64f).coerceIn(136f, 176f).dp
+        val dropdownMaxHeight = (metrics.screenHeightDp * 0.46f).coerceIn(104f, 148f).dp
+        val menuWidthPx = with(density) { dropdownWidth.roundToPx() }
+        val maxHeightPx = with(density) { dropdownMaxHeight.roundToPx() }
+        val gapPx = with(density) { 4.dp.roundToPx() }
+        val sideMarginPx = with(density) { (metrics.horizontalPadding + 6.dp).roundToPx() }
+        val bottomMarginPx = with(density) { (if (metrics.isRound) 16.dp else 8.dp).roundToPx() }
+        val menuX = (anchorCenterX - menuWidthPx / 2).coerceIn(
+            sideMarginPx,
+            (rootWidthPx - menuWidthPx - sideMarginPx).coerceAtLeast(sideMarginPx)
+        )
+        val menuY = (anchorBottomY + gapPx).coerceIn(
+            0,
+            (rootHeightPx - maxHeightPx - bottomMarginPx).coerceAtLeast(0)
+        )
+        AnimatedVisibility(
+            visible = folderPickerExpanded && state.folders.isNotEmpty(),
+            enter = fadeIn() + scaleIn(
+                initialScale = 0.92f,
+                transformOrigin = TransformOrigin(0.5f, 0f)
+            ),
+            exit = fadeOut() + scaleOut(
+                targetScale = 0.92f,
+                transformOrigin = TransformOrigin(0.5f, 0f)
+            ),
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .offset { IntOffset(x = menuX, y = menuY) }
+        ) {
+            val menuListState = rememberLazyListState()
+            val menuFocusRequester = remember { FocusRequester() }
+            LaunchedEffect(Unit) {
+                runCatching { menuFocusRequester.requestFocus() }
+            }
+
+            Box(
+                modifier = Modifier
+                    .width(dropdownWidth)
+                    .heightIn(max = dropdownMaxHeight)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(HoleRordColors.SurfaceHigh)
+                    .border(1.dp, HoleRordColors.Outline, RoundedCornerShape(16.dp))
+            ) {
+                LazyColumn(
+                    state = menuListState,
+                    contentPadding = PaddingValues(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onRotaryScrollEvent { event ->
+                            scope.launch { menuListState.scrollBy(event.verticalScrollPixels) }
+                            true
+                        }
+                        .focusRequester(menuFocusRequester)
+                        .focusable()
+                ) {
+                    lazyItems(state.folders, key = { "float_folder_${it.remoteName}" }) { folder ->
+                        val isSelected = folder.remoteName == state.activeFolder?.remoteName
+                        val badge = if (folder.role == FolderRole.DRAFTS) state.drafts.size else folder.unreadCount
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 32.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(
+                                    if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                                    else Color.Transparent
+                                )
+                                .clickable(role = Role.Button) {
+                                    folderPickerExpanded = false
+                                    onSelectFolder(folder)
+                                }
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(iconForFolderRole(folder.role)),
+                                contentDescription = null,
+                                tint = if (isSelected) MaterialTheme.colorScheme.primary else HoleRordColors.OnSurfaceVariant,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = localizedFolderName(folder, s),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else HoleRordColors.OnSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (badge > 0) {
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = badge.toString(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    }
+                                )
+                            }
+                            if (isSelected) {
+                                Spacer(Modifier.width(4.dp))
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_check),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

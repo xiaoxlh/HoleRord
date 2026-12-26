@@ -71,6 +71,7 @@ data class AppStrings(
     val markAllRead: String,
     val loadMore: String,
     val loadingMore: String,
+    val backToTop: String,
     // Reader
     val loadingMessage: String,
     val from: String,
@@ -320,6 +321,7 @@ val EnglishStrings = AppStrings(
     markAllRead = "Mark All Read",
     loadMore = "Load Older Mail",
     loadingMore = "Loading…",
+    backToTop = "Back to Top",
     loadingMessage = "Loading message…",
     from = "From",
     to = "To",
@@ -562,6 +564,7 @@ val ChineseStrings = AppStrings(
     markAllRead = "全部标为已读",
     loadMore = "加载更早邮件",
     loadingMore = "加载中…",
+    backToTop = "回到顶部",
     loadingMessage = "正在加载正文…",
     from = "发件人",
     to = "收件人",
