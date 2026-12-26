@@ -1,5 +1,7 @@
 package com.xiaoxlh.holerord.ui.screens
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -14,10 +16,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -28,9 +35,11 @@ import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
+import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.ButtonGroup
 import androidx.wear.compose.material3.CardDefaults
 import androidx.wear.compose.material3.CircularProgressIndicator
+import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.FilledTonalIconButton
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.IconButtonDefaults
@@ -65,7 +74,8 @@ fun InboxScreen(
     onOpenMessage: (MailMessage) -> Unit,
     onOpenDraft: (DraftMessage) -> Unit,
     onCompose: () -> Unit,
-    onOpenFolders: () -> Unit,
+    onSelectFolder: (MailFolder) -> Unit,
+    onOpenMore: () -> Unit,
     onOpenSearch: () -> Unit,
     onRefresh: () -> Unit,
     onMarkAllRead: () -> Unit,
@@ -78,6 +88,15 @@ fun InboxScreen(
     val folderTitle = localizedFolderName(state.activeFolder, s)
     val isDraftsFolder = state.activeFolder?.role == FolderRole.DRAFTS
     val unread = state.messages.count { !it.isRead }
+    var folderPickerExpanded by remember { mutableStateOf(false) }
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (folderPickerExpanded) 180f else 0f,
+        label = "folderChevron"
+    )
+
+    BackHandler(enabled = folderPickerExpanded) {
+        folderPickerExpanded = false
+    }
 
     AdaptiveScreenScaffold(
         metrics = metrics,
@@ -100,35 +119,83 @@ fun InboxScreen(
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable(role = Role.Button, onClick = onOpenFolders)
-                            .padding(horizontal = 10.dp, vertical = 3.dp)
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_folder),
-                                contentDescription = s.folders,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(14.dp)
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(
+                                        if (folderPickerExpanded) {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        } else {
+                                            Color.Transparent
+                                        }
+                                    )
+                                    .clickable(role = Role.Button) {
+                                        folderPickerExpanded = !folderPickerExpanded
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(
+                                        iconForFolderRole(state.activeFolder?.role ?: FolderRole.INBOX)
+                                    ),
+                                    contentDescription = s.folders,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = folderTitle,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (folderPickerExpanded) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        HoleRordColors.OnSurface
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.width(2.dp))
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_chevron_down),
+                                    contentDescription = null,
+                                    tint = if (folderPickerExpanded) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        HoleRordColors.OnSurfaceVariant
+                                    },
+                                    modifier = Modifier
+                                        .size(13.dp)
+                                        .graphicsLayer { rotationZ = chevronRotation }
+                                )
+                            }
                             Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = folderTitle,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(Modifier.width(2.dp))
-                            Icon(
-                                painter = painterResource(R.drawable.ic_chevron_down),
-                                contentDescription = null,
-                                tint = HoleRordColors.OnSurfaceVariant,
-                                modifier = Modifier.size(13.dp)
-                            )
+                            FilledTonalIconButton(
+                                onClick = {
+                                    folderPickerExpanded = false
+                                    onOpenMore()
+                                },
+                                modifier = Modifier.size(30.dp),
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = HoleRordColors.Surface,
+                                    contentColor = HoleRordColors.OnSurface
+                                )
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_more_vert),
+                                    contentDescription = s.more,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         }
                         val subtitle = when {
                             state.isSyncing -> s.syncing
@@ -151,6 +218,65 @@ fun InboxScreen(
                             )
                         }
                     }
+                }
+            }
+
+            if (folderPickerExpanded && state.folders.isNotEmpty()) {
+                items(state.folders, key = { "folder_pick_${it.remoteName}" }) { folder ->
+                    val isSelected = folder.remoteName == state.activeFolder?.remoteName
+                    val badge = if (folder.role == FolderRole.DRAFTS) state.drafts.size else folder.unreadCount
+                    FilledTonalButton(
+                        onClick = {
+                            folderPickerExpanded = false
+                            onSelectFolder(folder)
+                        },
+                        transformation = SurfaceTransformation(spec),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .transformedHeight(this, spec),
+                        colors = if (isSelected) {
+                            ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                secondaryContentColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                                iconColor = MaterialTheme.colorScheme.primary
+                            )
+                        } else {
+                            ButtonDefaults.filledTonalButtonColors(
+                                containerColor = HoleRordColors.Surface,
+                                contentColor = HoleRordColors.OnSurface
+                            )
+                        },
+                        icon = {
+                            Icon(
+                                painter = painterResource(iconForFolderRole(folder.role)),
+                                contentDescription = null,
+                                tint = if (isSelected) MaterialTheme.colorScheme.primary else HoleRordColors.OnSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = localizedFolderName(folder, s),
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        secondaryLabel = if (badge > 0) {
+                            {
+                                Text(
+                                    text = s.unreadCount(badge),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    }
+                                )
+                            }
+                        } else null
+                    )
                 }
             }
 

@@ -25,7 +25,7 @@ import com.xiaoxlh.holerord.ui.screens.AccentColorScreen
 import com.xiaoxlh.holerord.ui.screens.AccountsScreen
 import com.xiaoxlh.holerord.ui.screens.AddAccountScreen
 import com.xiaoxlh.holerord.ui.screens.ComposeScreen
-import com.xiaoxlh.holerord.ui.screens.FoldersScreen
+import com.xiaoxlh.holerord.ui.screens.MoreScreen
 import com.xiaoxlh.holerord.ui.screens.InboxScreen
 import com.xiaoxlh.holerord.ui.screens.MessageReaderScreen
 import com.xiaoxlh.holerord.ui.screens.OpenSourceLicensesScreen
@@ -244,7 +244,8 @@ private fun RenderRoute(
                 )
             },
             onCompose = { onPush(Route.Compose()) },
-            onOpenFolders = { onPush(Route.Folders) },
+            onSelectFolder = controller::selectFolder,
+            onOpenMore = { onPush(Route.More) },
             onOpenSearch = { onPush(Route.Search) },
             onRefresh = controller::syncActiveFolder,
             onMarkAllRead = controller::markAllRead,
@@ -293,19 +294,12 @@ private fun RenderRoute(
             onSentFinished = onPop
         )
 
-        Route.Folders -> FoldersScreen(
+        Route.More -> MoreScreen(
             metrics = metrics,
             accounts = state.accounts,
             activeAccount = state.activeAccount,
-            folders = state.folders,
-            activeFolder = state.activeFolder,
-            draftCount = state.drafts.size,
             onSelectAccount = { acct ->
                 controller.selectAccount(acct)
-                onPop()
-            },
-            onSelectFolder = { folder ->
-                controller.selectFolder(folder)
                 onPop()
             },
             onAddAccount = { onPush(Route.AddAccount()) },

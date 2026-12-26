@@ -27,7 +27,6 @@ import androidx.wear.compose.material3.lazy.transformedHeight
 import com.xiaoxlh.holerord.R
 import com.xiaoxlh.holerord.data.model.FolderRole
 import com.xiaoxlh.holerord.data.model.MailAccount
-import com.xiaoxlh.holerord.data.model.MailFolder
 import com.xiaoxlh.holerord.ui.components.AdaptiveScreenScaffold
 import com.xiaoxlh.holerord.ui.i18n.appStrings
 import com.xiaoxlh.holerord.ui.theme.HoleRordColors
@@ -35,15 +34,11 @@ import com.xiaoxlh.holerord.ui.theme.WatchMetrics
 import com.xiaoxlh.holerord.ui.theme.rememberAdaptiveTransformationSpec
 
 @Composable
-fun FoldersScreen(
+fun MoreScreen(
     metrics: WatchMetrics,
     accounts: List<MailAccount>,
     activeAccount: MailAccount?,
-    folders: List<MailFolder>,
-    activeFolder: MailFolder?,
-    draftCount: Int,
     onSelectAccount: (MailAccount) -> Unit,
-    onSelectFolder: (MailFolder) -> Unit,
     onAddAccount: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
@@ -69,7 +64,7 @@ fun FoldersScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .transformedHeight(this, spec)
-                ) { Text(s.folders) }
+                ) { Text(s.more, fontWeight = FontWeight.Bold) }
             }
 
             if (accounts.isNotEmpty()) {
@@ -123,57 +118,6 @@ fun FoldersScreen(
             }
 
             item {
-                ListSubHeader(
-                    transformation = SurfaceTransformation(spec),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .transformedHeight(this, spec)
-                ) { Text(s.folders) }
-            }
-
-            items(folders, key = { "folder_${it.remoteName}" }) { folder ->
-                val isSelected = folder.remoteName == activeFolder?.remoteName
-                val badge = if (folder.role == FolderRole.DRAFTS) draftCount else folder.unreadCount
-                FilledTonalButton(
-                    onClick = { onSelectFolder(folder) },
-                    transformation = SurfaceTransformation(spec),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .transformedHeight(this, spec),
-                    colors = if (isSelected) {
-                        ButtonDefaults.filledTonalButtonColors(
-                            containerColor = HoleRordColors.SurfaceHigh,
-                            contentColor = HoleRordColors.OnSurface
-                        )
-                    } else {
-                        ButtonDefaults.filledTonalButtonColors(
-                            containerColor = HoleRordColors.Surface,
-                            contentColor = HoleRordColors.OnSurface
-                        )
-                    },
-                    icon = {
-                        Icon(
-                            painter = painterResource(iconForFolderRole(folder.role)),
-                            contentDescription = null,
-                            tint = if (isSelected) MaterialTheme.colorScheme.primary else HoleRordColors.OnSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    },
-                    label = {
-                        Text(
-                            text = localizedFolderName(folder, s),
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    secondaryLabel = if (badge > 0) {
-                        { Text(s.unreadCount(badge), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary) }
-                    } else null
-                )
-            }
-
-            item {
                 OutlinedButton(
                     onClick = onAddAccount,
                     transformation = SurfaceTransformation(spec),
@@ -200,7 +144,7 @@ fun FoldersScreen(
     }
 }
 
-private fun iconForFolderRole(role: FolderRole): Int = when (role) {
+internal fun iconForFolderRole(role: FolderRole): Int = when (role) {
     FolderRole.INBOX -> R.drawable.ic_inbox
     FolderRole.STARRED -> R.drawable.ic_star
     FolderRole.SENT -> R.drawable.ic_send

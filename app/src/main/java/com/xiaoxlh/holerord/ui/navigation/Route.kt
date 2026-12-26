@@ -16,7 +16,7 @@ sealed interface Route {
         val draftId: Long = 0L,
         val isReply: Boolean = false
     ) : Route
-    data object Folders : Route
+    data object More : Route
     data object Search : Route
     data object Accounts : Route
     data class AddAccount(val providerId: String? = null) : Route
