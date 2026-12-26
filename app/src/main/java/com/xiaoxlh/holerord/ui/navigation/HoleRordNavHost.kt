@@ -31,7 +31,10 @@ import com.xiaoxlh.holerord.ui.screens.MessageReaderScreen
 import com.xiaoxlh.holerord.ui.screens.OpenSourceLicensesScreen
 import com.xiaoxlh.holerord.ui.screens.SearchScreen
 import com.xiaoxlh.holerord.ui.screens.SettingsScreen
-import com.xiaoxlh.holerord.ui.screens.WelcomeScreen
+import com.xiaoxlh.holerord.ui.screens.StarterBrandScreen
+import com.xiaoxlh.holerord.ui.screens.StarterGuideScreen
+import com.xiaoxlh.holerord.ui.screens.StarterReadyScreen
+import com.xiaoxlh.holerord.ui.screens.StarterTermsScreen
 import com.xiaoxlh.holerord.ui.theme.HoleRordColors
 import com.xiaoxlh.holerord.ui.theme.rememberWatchMetrics
 import com.xiaoxlh.holerord.vm.HoleRordController
@@ -40,7 +43,9 @@ import com.xiaoxlh.holerord.vm.HoleRordController
 fun HoleRordNavHost(
     controller: HoleRordController,
     notificationTarget: NotificationTarget? = null,
-    onConsumeNotification: () -> Unit = {}
+    onConsumeNotification: () -> Unit = {},
+    onRequestNotificationPermission: () -> Unit = {},
+    onExitApp: () -> Unit = {}
 ) {
     val state by controller.uiState.collectAsState()
     val metrics = rememberWatchMetrics()
@@ -60,7 +65,11 @@ fun HoleRordNavHost(
 
     val backStack = remember {
         mutableStateListOf<Route>(
-            if (state.accounts.isEmpty()) Route.Welcome else Route.Inbox
+            when {
+                state.accounts.isNotEmpty() -> Route.Inbox
+                state.settings.hasAcceptedTerms -> Route.StarterReady
+                else -> Route.StarterBrand
+            }
         )
     }
 
@@ -77,9 +86,14 @@ fun HoleRordNavHost(
 
     LaunchedEffect(state.accounts.size) {
         val top = backStack.lastOrNull()
-        if (state.accounts.isEmpty() && top != Route.Welcome && top !is Route.AddAccount) {
+        val isStarterOrAdd = top == Route.StarterBrand ||
+            top is Route.StarterGuide ||
+            top is Route.StarterTerms ||
+            top == Route.StarterReady ||
+            top is Route.AddAccount
+        if (state.accounts.isEmpty() && !isStarterOrAdd) {
             backStack.clear()
-            backStack.add(Route.Welcome)
+            backStack.add(if (state.settings.hasAcceptedTerms) Route.StarterReady else Route.StarterBrand)
         }
     }
 
@@ -101,6 +115,13 @@ fun HoleRordNavHost(
     val current = backStack.last()
     val previous = if (backStack.size > 1) backStack[backStack.lastIndex - 1] else null
     val hasBackStack = previous != null
+
+    // Defer notification permission prompt until the user actually reaches Inbox
+    LaunchedEffect(current) {
+        if (current == Route.Inbox) {
+            onRequestNotificationPermission()
+        }
+    }
 
     // Intercept system back ONLY on sub-screens; on root screen let the watch OS exit immediately!
     BackHandler(enabled = hasBackStack) {
@@ -125,6 +146,7 @@ fun HoleRordNavHost(
                     onPush = ::push,
                     onPop = ::pop,
                     onReplaceAll = ::replaceAll,
+                    onExitApp = onExitApp,
                     cacheClearedNotice = s.cacheCleared
                 )
             }
@@ -149,6 +171,7 @@ fun HoleRordNavHost(
                     onPush = ::push,
                     onPop = ::pop,
                     onReplaceAll = ::replaceAll,
+                    onExitApp = onExitApp,
                     cacheClearedNotice = s.cacheCleared
                 )
             }
@@ -165,13 +188,41 @@ private fun RenderRoute(
     onPush: (Route) -> Unit,
     onPop: () -> Unit,
     onReplaceAll: (Route) -> Unit,
+    onExitApp: () -> Unit,
     cacheClearedNotice: String
 ) {
     when (route) {
-        Route.Welcome -> WelcomeScreen(
+        Route.StarterBrand -> StarterBrandScreen(
+            metrics = metrics,
+            onStart = { onPush(Route.StarterGuide(standalone = false)) }
+        )
+
+        is Route.StarterGuide -> StarterGuideScreen(
             metrics = metrics,
             currentLanguage = state.settings.language,
             onSelectLanguage = controller::setLanguage,
+            onNext = {
+                if (route.standalone) onPop() else onPush(Route.StarterTerms(standalone = false))
+            },
+            standalone = route.standalone
+        )
+
+        is Route.StarterTerms -> StarterTermsScreen(
+            metrics = metrics,
+            onAgree = {
+                if (route.standalone) {
+                    onPop()
+                } else {
+                    controller.acceptTerms()
+                    onReplaceAll(Route.StarterReady)
+                }
+            },
+            onDecline = onExitApp,
+            standalone = route.standalone
+        )
+
+        Route.StarterReady -> StarterReadyScreen(
+            metrics = metrics,
             onAddAccount = { onPush(Route.AddAccount()) },
             onLoadDemo = { controller.loadDemoMailbox { onReplaceAll(Route.Inbox) } }
         )
@@ -309,7 +360,9 @@ private fun RenderRoute(
 
         Route.About -> AboutScreen(
             metrics = metrics,
-            onOpenLicenses = { onPush(Route.OpenSourceLicenses) }
+            onOpenLicenses = { onPush(Route.OpenSourceLicenses) },
+            onOpenTerms = { onPush(Route.StarterTerms(standalone = true)) },
+            onOpenGuide = { onPush(Route.StarterGuide(standalone = true)) }
         )
 
         Route.OpenSourceLicenses -> OpenSourceLicensesScreen(metrics = metrics)

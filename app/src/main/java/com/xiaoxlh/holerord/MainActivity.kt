@@ -31,6 +31,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var controller: HoleRordController
     private val pendingNotification = mutableStateOf<NotificationTarget?>(null)
+    private var hasRequestedNotifPermission = false
 
     private val requestNotifPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -42,12 +43,6 @@ class MainActivity : ComponentActivity() {
 
         val app = application as HoleRordApp
         controller = HoleRordController(applicationContext, app.repository)
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            requestNotifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
 
         handleIncomingIntent(intent)
 
@@ -63,7 +58,9 @@ class MainActivity : ComponentActivity() {
                     HoleRordNavHost(
                         controller = controller,
                         notificationTarget = pendingNotification.value,
-                        onConsumeNotification = { pendingNotification.value = null }
+                        onConsumeNotification = { pendingNotification.value = null },
+                        onRequestNotificationPermission = ::requestNotificationPermissionIfNeeded,
+                        onExitApp = { finish() }
                     )
                 }
             }
@@ -74,6 +71,16 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIncomingIntent(intent)
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (hasRequestedNotifPermission) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            hasRequestedNotifPermission = true
+            requestNotifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
     private fun handleIncomingIntent(intent: Intent?) {

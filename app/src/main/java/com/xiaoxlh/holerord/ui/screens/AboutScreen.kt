@@ -43,7 +43,9 @@ private const val REPO_URL = "https://github.com/xiaoxlh/HoleRord"
 @Composable
 fun AboutScreen(
     metrics: WatchMetrics,
-    onOpenLicenses: () -> Unit
+    onOpenLicenses: () -> Unit,
+    onOpenTerms: () -> Unit,
+    onOpenGuide: () -> Unit
 ) {
     val s = appStrings()
     val context = LocalContext.current
@@ -156,6 +158,30 @@ fun AboutScreen(
                         .transformedHeight(this, spec),
                     icon = { Icon(painterResource(R.drawable.ic_info), null, modifier = Modifier.size(18.dp)) },
                     label = { Text(s.openSourceLicenses, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                )
+            }
+
+            item {
+                FilledTonalButton(
+                    onClick = onOpenTerms,
+                    transformation = SurfaceTransformation(spec),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .transformedHeight(this, spec),
+                    icon = { Icon(painterResource(R.drawable.ic_check), null, modifier = Modifier.size(18.dp)) },
+                    label = { Text(s.aboutTermsAndPrivacy, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                )
+            }
+
+            item {
+                FilledTonalButton(
+                    onClick = onOpenGuide,
+                    transformation = SurfaceTransformation(spec),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .transformedHeight(this, spec),
+                    icon = { Icon(painterResource(R.drawable.ic_inbox), null, modifier = Modifier.size(18.dp)) },
+                    label = { Text(s.aboutQuickGuide, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 )
             }
 

@@ -103,6 +103,10 @@ class HoleRordController(
         repository.updateSettings { it.copy(language = language, hasChosenLanguage = true) }
     }
 
+    fun acceptTerms() {
+        repository.updateSettings { it.copy(hasAcceptedTerms = true) }
+    }
+
     fun setSyncInterval(minutes: Int) {
         repository.updateSettings { it.copy(syncIntervalMinutes = minutes) }
         SyncScheduler.schedule(appContext, minutes)

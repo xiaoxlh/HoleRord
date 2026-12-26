@@ -19,6 +19,7 @@ class SettingsStore(context: Context) {
         return AppSettings(
             language = AppLanguage.fromCode(langCode),
             hasChosenLanguage = prefs.getBoolean(KEY_CHOSEN_LANG, false),
+            hasAcceptedTerms = prefs.getBoolean(KEY_ACCEPTED_TERMS, false),
             syncIntervalMinutes = prefs.getInt(KEY_SYNC_INTERVAL, 30),
             notificationsEnabled = prefs.getBoolean(KEY_NOTIFICATIONS, true),
             fontScale = prefs.getFloat(KEY_FONT_SCALE, 1.0f),
@@ -33,6 +34,7 @@ class SettingsStore(context: Context) {
         prefs.edit()
             .putString(KEY_LANGUAGE, updated.language.code)
             .putBoolean(KEY_CHOSEN_LANG, updated.hasChosenLanguage)
+            .putBoolean(KEY_ACCEPTED_TERMS, updated.hasAcceptedTerms)
             .putInt(KEY_SYNC_INTERVAL, updated.syncIntervalMinutes)
             .putBoolean(KEY_NOTIFICATIONS, updated.notificationsEnabled)
             .putFloat(KEY_FONT_SCALE, updated.fontScale)
@@ -47,6 +49,7 @@ class SettingsStore(context: Context) {
         const val PREFS_NAME = "holerord_settings"
         const val KEY_LANGUAGE = "language"
         const val KEY_CHOSEN_LANG = "chosen_lang"
+        const val KEY_ACCEPTED_TERMS = "accepted_terms"
         const val KEY_SYNC_INTERVAL = "sync_interval"
         const val KEY_NOTIFICATIONS = "notifications"
         const val KEY_FONT_SCALE = "font_scale"

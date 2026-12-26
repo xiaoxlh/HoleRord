@@ -552,7 +552,6 @@ class ImapSmtpClient {
                     val mp = runCatching { current.content as? Multipart }.getOrNull() ?: return
                     for (i in 0 until mp.count) {
                         val bp = mp.getBodyPart(i)
-                        (bp as? IMAPMessage)?.peek = true
                         findTextPart(bp, depth + 1)
                         if (plainPart != null) return
                     }

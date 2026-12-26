@@ -1,5 +1,7 @@
 # HoleRord
 
+**一个「小」邮箱 · A Using-focused Mailbox**
+
 面向通用 Android 智能手表的纯粹邮箱客户端（基于 **Wear Compose Material 3 Expressive 1.7.2**，**不限 Wear OS**）。
 
 A focused, zero-bloat mailbox client for general Android smartwatches — built with **Wear Compose Material 3 Expressive (1.7.2)** and designed to run **beyond Wear OS**.

@@ -21,6 +21,7 @@ enum class AccentMode(val id: String, val previewArgb: Long) {
 data class AppSettings(
     val language: AppLanguage = AppLanguage.fromCode(null),
     val hasChosenLanguage: Boolean = false,
+    val hasAcceptedTerms: Boolean = false,
     val syncIntervalMinutes: Int = 30, // 0 = manual only
     val notificationsEnabled: Boolean = true,
     val fontScale: Float = 1.0f,

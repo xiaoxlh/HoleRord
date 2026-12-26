@@ -1,7 +1,10 @@
 package com.xiaoxlh.holerord.ui.navigation
 
 sealed interface Route {
-    data object Welcome : Route
+    data object StarterBrand : Route
+    data class StarterGuide(val standalone: Boolean = false) : Route
+    data class StarterTerms(val standalone: Boolean = false) : Route
+    data object StarterReady : Route
     data object Inbox : Route
     data class Reader(val messageId: Long) : Route
     data class Compose(
