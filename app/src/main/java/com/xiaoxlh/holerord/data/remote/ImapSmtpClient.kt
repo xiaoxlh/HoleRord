@@ -1,6 +1,9 @@
 package com.xiaoxlh.holerord.data.remote
 
 import com.sun.mail.imap.IMAPFolder
+import com.sun.mail.imap.IMAPMessage
+import com.sun.mail.imap.IMAPStore
+import com.xiaoxlh.holerord.BuildConfig
 import com.xiaoxlh.holerord.data.model.AuthType
 import com.xiaoxlh.holerord.data.model.FolderRole
 import com.xiaoxlh.holerord.data.model.MailAccount
@@ -104,7 +107,8 @@ class ImapSmtpClient {
         account: MailAccount,
         password: String,
         folderRemoteName: String,
-        limit: Int = 50
+        limit: Int = 50,
+        skipSnippetUids: Set<Long> = emptySet()
     ): List<MailMessage> = withContext(Dispatchers.IO) {
         withImapStore(account, password) { store ->
             val folder = store.getFolder(folderRemoteName)
@@ -124,6 +128,48 @@ class ImapSmtpClient {
                 folder.fetch(rawMessages, profile)
 
                 val uidFolder = folder as? UIDFolder
+                var peeksLeft = MAX_SNIPPET_PEEKS_PER_SYNC
+                rawMessages.reversed().mapNotNull { msg ->
+                    runCatching {
+                        val uid = uidFolder?.getUID(msg) ?: msg.messageNumber.toLong()
+                        val snippet = if (peeksLeft > 0 && uid !in skipSnippetUids) {
+                            peeksLeft--
+                            runCatching { peekSnippet(msg) }.getOrDefault("")
+                        } else ""
+                        mapHeader(account.id, folderRemoteName, uidFolder, msg, snippet)
+                    }.getOrNull()
+                }
+            } finally {
+                runCatching { folder.close(false) }
+            }
+        }
+    }
+
+    suspend fun fetchOlderHeaders(
+        account: MailAccount,
+        password: String,
+        folderRemoteName: String,
+        alreadyLoadedCount: Int,
+        limit: Int = 50
+    ): List<MailMessage> = withContext(Dispatchers.IO) {
+        withImapStore(account, password) { store ->
+            val folder = store.getFolder(folderRemoteName)
+            if (!folder.exists()) return@withImapStore emptyList()
+            folder.open(Folder.READ_ONLY)
+            try {
+                val total = folder.messageCount
+                val end = total - alreadyLoadedCount
+                if (end <= 0) return@withImapStore emptyList()
+                val start = (end - limit + 1).coerceAtLeast(1)
+                val rawMessages = folder.getMessages(start, end)
+                val profile = FetchProfile().apply {
+                    add(FetchProfile.Item.ENVELOPE)
+                    add(FetchProfile.Item.FLAGS)
+                    add(FetchProfile.Item.CONTENT_INFO)
+                    if (folder is UIDFolder) add(UIDFolder.FetchProfileItem.UID)
+                }
+                folder.fetch(rawMessages, profile)
+                val uidFolder = folder as? UIDFolder
                 rawMessages.reversed().mapNotNull { msg ->
                     runCatching { mapHeader(account.id, folderRemoteName, uidFolder, msg) }.getOrNull()
                 }
@@ -138,15 +184,26 @@ class ImapSmtpClient {
         password: String,
         folderRemoteName: String,
         uid: Long,
-        localMessageId: Long
+        localMessageId: Long,
+        markAsRead: Boolean = false
     ): LoadedMessageBody = withContext(Dispatchers.IO) {
         withImapStore(account, password) { store ->
             val folder = store.getFolder(folderRemoteName) as? IMAPFolder
                 ?: error("IMAP folder unavailable: $folderRemoteName")
-            folder.open(Folder.READ_ONLY)
+            if (markAsRead) {
+                runCatching { folder.open(Folder.READ_WRITE) }
+                    .onFailure { folder.open(Folder.READ_ONLY) }
+            } else {
+                folder.open(Folder.READ_ONLY)
+            }
             try {
                 val msg = folder.getMessageByUID(uid) ?: error("Message UID $uid not found on server")
                 val extracted = extractParts(msg, localMessageId)
+                if (markAsRead && folder.isOpen && folder.mode == Folder.READ_WRITE &&
+                    !msg.flags.contains(Flags.Flag.SEEN)
+                ) {
+                    runCatching { msg.setFlag(Flags.Flag.SEEN, true) }
+                }
                 val plain = when {
                     extracted.textBody.isNotBlank() -> extracted.textBody.trim()
                     extracted.htmlBody.isNotBlank() -> RichHtmlParser.toPlainText(extracted.htmlBody)
@@ -206,6 +263,27 @@ class ImapSmtpClient {
             try {
                 val msg = folder.getMessageByUID(uid) ?: return@withImapStore
                 msg.setFlag(flag, value)
+            } finally {
+                runCatching { folder.close(false) }
+            }
+        }
+    }
+
+    suspend fun markUidsRead(
+        account: MailAccount,
+        password: String,
+        folderRemoteName: String,
+        uids: List<Long>
+    ) = withContext(Dispatchers.IO) {
+        if (uids.isEmpty()) return@withContext
+        withImapStore(account, password) { store ->
+            val folder = store.getFolder(folderRemoteName) as? IMAPFolder ?: return@withImapStore
+            folder.open(Folder.READ_WRITE)
+            try {
+                val msgs = folder.getMessagesByUID(uids.toLongArray()).filterNotNull().toTypedArray()
+                if (msgs.isNotEmpty()) {
+                    folder.setFlags(msgs, Flags(Flags.Flag.SEEN), true)
+                }
             } finally {
                 runCatching { folder.close(false) }
             }
@@ -371,6 +449,10 @@ class ImapSmtpClient {
         val store = session.getStore(protocol)
         try {
             store.connect(account.imapHost, account.imapPort, account.username, password)
+            // RFC 2971 IMAP ID required by NetEase 163 / 126 to avoid "Unsafe Login" rejection
+            if (store is IMAPStore && runCatching { store.hasCapability("ID") }.getOrDefault(false)) {
+                runCatching { store.id(buildClientIdMap()) }
+            }
             return block(store)
         } finally {
             runCatching { store.close() }
@@ -410,7 +492,8 @@ class ImapSmtpClient {
         accountId: Long,
         folderRemoteName: String,
         uidFolder: UIDFolder?,
-        msg: Message
+        msg: Message,
+        snippet: String = ""
     ): MailMessage {
         val uid = uidFolder?.getUID(msg) ?: msg.messageNumber.toLong()
         val fromAddr = msg.from?.firstOrNull() as? InternetAddress
@@ -436,13 +519,70 @@ class ImapSmtpClient {
             toAddresses = toList,
             ccAddresses = ccList,
             subject = subject,
-            snippet = "",
+            snippet = snippet,
             sentAt = sentAt,
             isRead = flags.contains(Flags.Flag.SEEN),
             isStarred = flags.contains(Flags.Flag.FLAGGED),
             hasAttachments = hasAttachments,
             isBodyLoaded = false
         )
+    }
+
+    /**
+     * Lightweight BODY.PEEK preview fetch: reads at most 4096 bytes of the first text/html body part
+     * without setting \Seen on the server.
+     */
+    private fun peekSnippet(msg: Message): String {
+        (msg as? IMAPMessage)?.peek = true
+        var plainPart: Part? = null
+        var htmlPart: Part? = null
+
+        fun findTextPart(current: Part, depth: Int) {
+            if (depth > 4 || (plainPart != null)) return
+            val disposition = current.disposition?.lowercase().orEmpty()
+            if (disposition == Part.ATTACHMENT) return
+            when {
+                current.isMimeType("text/plain") -> {
+                    plainPart = current
+                }
+                current.isMimeType("text/html") && htmlPart == null -> {
+                    htmlPart = current
+                }
+                current.isMimeType("multipart/*") -> {
+                    val mp = runCatching { current.content as? Multipart }.getOrNull() ?: return
+                    for (i in 0 until mp.count) {
+                        val bp = mp.getBodyPart(i)
+                        (bp as? IMAPMessage)?.peek = true
+                        findTextPart(bp, depth + 1)
+                        if (plainPart != null) return
+                    }
+                }
+            }
+        }
+
+        findTextPart(msg, 0)
+        val target = plainPart ?: htmlPart ?: return ""
+        val isHtml = plainPart == null
+        val charset = runCatching {
+            val ct = target.contentType
+            val match = Regex("charset=[\"']?([^;\"'\\s]+)", RegexOption.IGNORE_CASE).find(ct)
+            match?.groupValues?.get(1)?.let { java.nio.charset.Charset.forName(it) }
+        }.getOrNull() ?: Charsets.UTF_8
+        val raw = runCatching {
+            target.inputStream.use { input ->
+                val buffer = ByteArray(SNIPPET_PEEK_BYTES)
+                var total = 0
+                while (total < buffer.size) {
+                    val read = input.read(buffer, total, buffer.size - total)
+                    if (read <= 0) break
+                    total += read
+                }
+                String(buffer, 0, total, charset)
+            }
+        }.getOrDefault("")
+        if (raw.isBlank()) return ""
+        val text = if (isHtml) RichHtmlParser.toPlainText(raw) else raw
+        return RichHtmlParser.makeSnippet(text)
     }
 
     private data class ExtractedContent(
@@ -530,7 +670,16 @@ class ImapSmtpClient {
         return runCatching { MimeUtility.decodeText(raw) }.getOrDefault(raw)
     }
 
-    private companion object {
-        const val TIMEOUT_MS = "18000"
+    companion object {
+        private const val TIMEOUT_MS = "18000"
+        private const val SNIPPET_PEEK_BYTES = 4096
+        private const val MAX_SNIPPET_PEEKS_PER_SYNC = 12
+
+        internal fun buildClientIdMap(): Map<String, String> = mapOf(
+            "name" to "HoleRord",
+            "version" to BuildConfig.VERSION_NAME,
+            "vendor" to "xiaoxlh",
+            "support-email" to "holerord@xiaoxlh.local"
+        )
     }
 }

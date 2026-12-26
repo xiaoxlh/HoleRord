@@ -17,6 +17,7 @@ import androidx.wear.compose.foundation.rememberSwipeToDismissBoxState
 import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.CircularProgressIndicator
 import androidx.wear.compose.material3.TimeText
+import com.xiaoxlh.holerord.NotificationTarget
 import com.xiaoxlh.holerord.data.model.MailMessage
 import com.xiaoxlh.holerord.ui.i18n.appStrings
 import com.xiaoxlh.holerord.ui.screens.AboutScreen
@@ -38,7 +39,8 @@ import com.xiaoxlh.holerord.vm.HoleRordController
 @Composable
 fun HoleRordNavHost(
     controller: HoleRordController,
-    initialMessageId: Long? = null
+    notificationTarget: NotificationTarget? = null,
+    onConsumeNotification: () -> Unit = {}
 ) {
     val state by controller.uiState.collectAsState()
     val metrics = rememberWatchMetrics()
@@ -62,12 +64,14 @@ fun HoleRordNavHost(
         )
     }
 
-    LaunchedEffect(initialMessageId, state.accounts.size) {
-        if (initialMessageId != null && initialMessageId > 0L && state.accounts.isNotEmpty()) {
-            controller.openMessage(initialMessageId)
+    LaunchedEffect(notificationTarget, state.accounts.size) {
+        val target = notificationTarget ?: return@LaunchedEffect
+        if (target.messageId > 0L && state.accounts.isNotEmpty()) {
+            controller.openMessageFromNotification(target.accountId, target.messageId)
             backStack.clear()
             backStack.add(Route.Inbox)
-            backStack.add(Route.Reader(initialMessageId))
+            backStack.add(Route.Reader(target.messageId))
+            onConsumeNotification()
         }
     }
 
@@ -195,6 +199,8 @@ private fun RenderRoute(
             onOpenFolders = { onPush(Route.Folders) },
             onOpenSearch = { onPush(Route.Search) },
             onRefresh = controller::syncActiveFolder,
+            onMarkAllRead = controller::markAllRead,
+            onLoadMore = controller::loadMoreMessages,
             onDismissBanner = controller::clearBanner
         )
 
@@ -210,12 +216,12 @@ private fun RenderRoute(
             onToggleRead = controller::toggleRead,
             onArchive = { msg -> controller.archiveMessage(msg, onPop) },
             onDelete = { msg -> controller.deleteMessage(msg, onPop) },
-            onDownloadAttachment = { msg, att, onFeedback ->
+            onDownloadAttachment = { msg, att, onReady, onError ->
                 controller.downloadAttachment(
                     message = msg,
                     attachment = att,
-                    onReady = { file -> onFeedback("Saved: ${file.name}") },
-                    onError = { err -> onFeedback(err) }
+                    onReady = onReady,
+                    onError = onError
                 )
             }
         )

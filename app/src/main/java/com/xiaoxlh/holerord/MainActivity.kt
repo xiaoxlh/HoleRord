@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import com.xiaoxlh.holerord.sync.MailNotifier
@@ -20,9 +21,16 @@ import com.xiaoxlh.holerord.ui.navigation.HoleRordNavHost
 import com.xiaoxlh.holerord.ui.theme.HoleRordTheme
 import com.xiaoxlh.holerord.vm.HoleRordController
 
+data class NotificationTarget(
+    val accountId: Long,
+    val messageId: Long,
+    val nonce: Long = System.nanoTime()
+)
+
 class MainActivity : ComponentActivity() {
 
     private lateinit var controller: HoleRordController
+    private val pendingNotification = mutableStateOf<NotificationTarget?>(null)
 
     private val requestNotifPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -41,12 +49,7 @@ class MainActivity : ComponentActivity() {
             requestNotifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
 
-        val initialMessageId = intent?.getLongExtra(MailNotifier.EXTRA_MESSAGE_ID, -1L)
-            ?.takeIf { it > 0L }
-
-        intent?.data?.takeIf { it.scheme == BuildConfig.APPLICATION_ID }?.let {
-            controller.handleOAuthRedirectUri(it)
-        }
+        handleIncomingIntent(intent)
 
         setContent {
             val state by controller.uiState.collectAsState()
@@ -59,7 +62,8 @@ class MainActivity : ComponentActivity() {
                 ) {
                     HoleRordNavHost(
                         controller = controller,
-                        initialMessageId = initialMessageId
+                        notificationTarget = pendingNotification.value,
+                        onConsumeNotification = { pendingNotification.value = null }
                     )
                 }
             }
@@ -69,6 +73,16 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        val messageId = intent.getLongExtra(MailNotifier.EXTRA_MESSAGE_ID, -1L)
+        if (messageId > 0L) {
+            val accountId = intent.getLongExtra(MailNotifier.EXTRA_ACCOUNT_ID, -1L)
+            pendingNotification.value = NotificationTarget(accountId = accountId, messageId = messageId)
+        }
         intent.data?.takeIf { it.scheme == BuildConfig.APPLICATION_ID }?.let {
             controller.handleOAuthRedirectUri(it)
         }

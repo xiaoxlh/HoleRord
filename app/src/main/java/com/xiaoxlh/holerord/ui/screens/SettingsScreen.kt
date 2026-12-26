@@ -174,6 +174,17 @@ fun SettingsScreen(
             }
 
             item {
+                Text(
+                    text = s.syncWlanHint,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = HoleRordColors.OnSurfaceVariant.copy(alpha = 0.78f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                )
+            }
+
+            item {
                 FilledTonalButton(
                     onClick = onOpenAccentColor,
                     transformation = SurfaceTransformation(spec),

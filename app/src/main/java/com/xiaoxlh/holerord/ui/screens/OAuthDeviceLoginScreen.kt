@@ -30,6 +30,7 @@ import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.lazy.transformedHeight
 import com.xiaoxlh.holerord.data.remote.DeviceCodeSession
 import com.xiaoxlh.holerord.ui.components.AdaptiveScreenScaffold
+import com.xiaoxlh.holerord.ui.components.QrCodeCard
 import com.xiaoxlh.holerord.ui.components.StatusBanner
 import com.xiaoxlh.holerord.ui.i18n.appStrings
 import com.xiaoxlh.holerord.ui.theme.HoleRordColors
@@ -93,10 +94,16 @@ fun OAuthDeviceLoginScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = s.oauthOpenOnPhone,
+                                text = s.oauthScanQr,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = HoleRordColors.OnSurfaceVariant,
                                 textAlign = TextAlign.Center
+                            )
+                            QrCodeCard(
+                                content = session.verificationUri,
+                                modifier = Modifier
+                                    .padding(vertical = 6.dp)
+                                    .size(108.dp)
                             )
                             Text(
                                 text = shortUrl,

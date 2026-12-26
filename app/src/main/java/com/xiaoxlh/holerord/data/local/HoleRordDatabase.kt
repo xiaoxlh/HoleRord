@@ -255,7 +255,7 @@ class HoleRordDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
 
     // ── Messages ────────────────────────────────────────────────────────────────
 
-    fun getMessages(accountId: Long, folderRemoteName: String, limit: Int = 100): List<MailMessage> =
+    fun getMessages(accountId: Long, folderRemoteName: String, limit: Int = 500): List<MailMessage> =
         readableDatabase.rawQuery(
             """
             SELECT * FROM messages
@@ -445,6 +445,36 @@ class HoleRordDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
         val cv = ContentValues().apply { put("is_read", if (isRead) 1 else 0) }
         writableDatabase.update("messages", cv, "id = ?", arrayOf(messageId.toString()))
         recomputeFolderUnreadCount(msg.accountId, msg.folderRemoteName)
+    }
+
+    fun markFolderAllRead(accountId: Long, folderRemoteName: String): List<Long> {
+        val db = writableDatabase
+        val unreadUids = db.rawQuery(
+            "SELECT uid FROM messages WHERE account_id = ? AND folder_remote_name = ? AND is_read = 0",
+            arrayOf(accountId.toString(), folderRemoteName)
+        ).use { c -> buildList { while (c.moveToNext()) add(c.getLong(0)) } }
+
+        db.beginTransaction()
+        try {
+            val cv = ContentValues().apply { put("is_read", 1) }
+            db.update(
+                "messages",
+                cv,
+                "account_id = ? AND folder_remote_name = ? AND is_read = 0",
+                arrayOf(accountId.toString(), folderRemoteName)
+            )
+            val fcv = ContentValues().apply { put("unread_count", 0) }
+            db.update(
+                "folders",
+                fcv,
+                "account_id = ? AND remote_name = ?",
+                arrayOf(accountId.toString(), folderRemoteName)
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return unreadUids
     }
 
     fun setMessageStarred(messageId: Long, isStarred: Boolean) {

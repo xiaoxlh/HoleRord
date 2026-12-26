@@ -1,10 +1,13 @@
 package com.xiaoxlh.holerord.ui.screens
 
 import android.widget.Toast
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,6 +22,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,6 +49,7 @@ import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.lazy.transformedHeight
 import com.xiaoxlh.holerord.R
+import com.xiaoxlh.holerord.data.AttachmentStorage
 import com.xiaoxlh.holerord.data.model.MailAttachment
 import com.xiaoxlh.holerord.data.model.MailMessage
 import com.xiaoxlh.holerord.data.remote.RichHtmlParser
@@ -54,6 +61,7 @@ import com.xiaoxlh.holerord.ui.i18n.appStrings
 import com.xiaoxlh.holerord.ui.theme.HoleRordColors
 import com.xiaoxlh.holerord.ui.theme.WatchMetrics
 import com.xiaoxlh.holerord.ui.theme.rememberAdaptiveTransformationSpec
+import java.io.File
 
 @Composable
 fun MessageReaderScreen(
@@ -68,7 +76,7 @@ fun MessageReaderScreen(
     onToggleRead: (MailMessage) -> Unit,
     onArchive: (MailMessage) -> Unit,
     onDelete: (MailMessage) -> Unit,
-    onDownloadAttachment: (MailMessage, MailAttachment, (String) -> Unit) -> Unit
+    onDownloadAttachment: (MailMessage, MailAttachment, onReady: (File) -> Unit, onError: (String) -> Unit) -> Unit
 ) {
     val s = appStrings()
     val context = LocalContext.current
@@ -76,6 +84,8 @@ fun MessageReaderScreen(
     val spec = rememberAdaptiveTransformationSpec(metrics)
     var showPlainOnly by remember(message?.id) { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var downloadingPartIndex by remember { mutableStateOf<Int?>(null) }
+    var previewImage by remember { mutableStateOf<Pair<MailAttachment, File>?>(null) }
 
     if (message == null) {
         Box(
@@ -91,6 +101,20 @@ fun MessageReaderScreen(
 
     val hasHtml = message.htmlBody.isNotBlank()
     val parsedRich = remember(message.htmlBody) { RichHtmlParser.parse(message.htmlBody) }
+
+    previewImage?.let { (att, file) ->
+        ImagePreviewOverlay(
+            attachment = att,
+            file = file,
+            onSave = {
+                val saved = AttachmentStorage.saveToPublicDownloads(context, file, att.fileName, att.mimeType)
+                val msg = if (saved != null) "${s.attachmentSavedToDownloads}: ${att.fileName}" else s.errorGeneric
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            },
+            onClose = { previewImage = null }
+        )
+        return
+    }
 
     AdaptiveScreenScaffold(
         metrics = metrics,
@@ -213,23 +237,50 @@ fun MessageReaderScreen(
                 }
                 attachments.forEach { att ->
                     item(key = "att_${att.partIndex}") {
+                        val isDownloading = downloadingPartIndex == att.partIndex
                         FilledTonalButton(
+                            enabled = downloadingPartIndex == null,
                             onClick = {
-                                onDownloadAttachment(message, att) { savedMsg ->
-                                    Toast.makeText(context, savedMsg, Toast.LENGTH_SHORT).show()
-                                }
+                                downloadingPartIndex = att.partIndex
+                                onDownloadAttachment(
+                                    message,
+                                    att,
+                                    { file ->
+                                        downloadingPartIndex = null
+                                        if (AttachmentStorage.isPreviewableImage(att.mimeType, att.fileName)) {
+                                            previewImage = att to file
+                                        } else {
+                                            AttachmentStorage.saveToPublicDownloads(context, file, att.fileName, att.mimeType)
+                                            val opened = AttachmentStorage.openWithSystem(context, file, att.mimeType)
+                                            val toastText = if (opened) {
+                                                s.attachmentSavedToDownloads
+                                            } else {
+                                                s.attachmentNoViewer
+                                            }
+                                            Toast.makeText(context, toastText, Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
+                                    { err ->
+                                        downloadingPartIndex = null
+                                        Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
+                                    }
+                                )
                             },
                             transformation = SurfaceTransformation(spec),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .transformedHeight(this, spec),
                             icon = {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_attach),
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                if (isDownloading) {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_attach),
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             },
                             label = {
                                 Text(att.fileName, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -353,4 +404,66 @@ fun MessageReaderScreen(
             ) { Text(s.cancel) }
         }
     )
+}
+
+@Composable
+private fun ImagePreviewOverlay(
+    attachment: MailAttachment,
+    file: File,
+    onSave: () -> Unit,
+    onClose: () -> Unit
+) {
+    val s = appStrings()
+    val bitmap = remember(file.absolutePath) { AttachmentStorage.decodeSampledBitmap(file) }
+    var zoomed by remember { mutableStateOf(false) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(HoleRordColors.Background)
+    ) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = attachment.fileName,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer(
+                        scaleX = if (zoomed) 2f else 1f,
+                        scaleY = if (zoomed) 2f else 1f
+                    )
+                    .clickable { zoomed = !zoomed }
+            )
+        } else {
+            Text(
+                text = s.errorGeneric,
+                color = HoleRordColors.OnSurfaceVariant,
+                modifier = Modifier.align(Alignment.Center)
+            )
+        }
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(HoleRordColors.Background.copy(alpha = 0.72f))
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CompactButton(
+                    onClick = onSave,
+                    colors = ButtonDefaults.filledTonalButtonColors()
+                ) { Text(s.saveToDownloads) }
+                CompactButton(
+                    onClick = onClose,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
+                ) { Text(s.close) }
+            }
+        }
+    }
 }

@@ -1,6 +1,10 @@
 package com.xiaoxlh.holerord.data
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import com.xiaoxlh.holerord.data.crypto.CredentialVault
 import com.xiaoxlh.holerord.data.demo.DemoMailboxSeeder
 import com.xiaoxlh.holerord.data.local.HoleRordDatabase
@@ -136,7 +140,14 @@ class MailRepository(
         if (account.isDemo) return@withContext emptyList()
         val password = resolveSecret(account)
         val limit = settingsStore.settings.value.maxCachedPerFolder
-        val headers = client.fetchFolderHeaders(account, password, folderRemoteName, limit)
+        val existingUids = db.getExistingUids(account.id, folderRemoteName)
+        val headers = client.fetchFolderHeaders(
+            account = account,
+            password = password,
+            folderRemoteName = folderRemoteName,
+            limit = limit,
+            skipSnippetUids = existingUids
+        )
         val newlyInserted = db.upsertSyncedMessages(
             accountId = account.id,
             folderRemoteName = folderRemoteName,
@@ -147,22 +158,55 @@ class MailRepository(
         newlyInserted.filter { !it.isRead }
     }
 
+    suspend fun loadMoreMessages(
+        account: MailAccount,
+        folderRemoteName: String,
+        alreadyLoadedCount: Int
+    ): Int = withContext(Dispatchers.IO) {
+        if (account.isDemo) return@withContext 0
+        val password = resolveSecret(account)
+        val limit = settingsStore.settings.value.maxCachedPerFolder
+        val older = client.fetchOlderHeaders(account, password, folderRemoteName, alreadyLoadedCount, limit)
+        if (older.isNotEmpty()) {
+            db.upsertSyncedMessages(account.id, folderRemoteName, older, pruneMissingUids = false)
+        }
+        older.size
+    }
+
+    suspend fun markAllRead(account: MailAccount, folderRemoteName: String) =
+        withContext(Dispatchers.IO) {
+            val unreadUids = db.markFolderAllRead(account.id, folderRemoteName)
+            if (!account.isDemo && unreadUids.isNotEmpty()) {
+                runCatching {
+                    client.markUidsRead(account, resolveSecret(account), folderRemoteName, unreadUids)
+                }
+            }
+        }
+
     suspend fun loadFullMessage(account: MailAccount, message: MailMessage): Pair<MailMessage, List<MailAttachment>> =
         withContext(Dispatchers.IO) {
-            if (!message.isRead) {
-                setRead(account, message, true)
+            val wasUnread = !message.isRead
+            if (wasUnread) {
+                db.setMessageRead(message.id, true)
             }
             if (message.isBodyLoaded || account.isDemo) {
+                if (wasUnread && !account.isDemo) {
+                    runCatching {
+                        client.setFlag(account, resolveSecret(account), message.folderRemoteName, message.uid, Flags.Flag.SEEN, true)
+                    }
+                }
                 val refreshed = db.getMessageById(message.id) ?: message
                 return@withContext refreshed to db.getAttachments(message.id)
             }
             val password = resolveSecret(account)
+            // Single IMAP handshake: fetch body and set \Seen inside the same session
             val loaded = client.fetchMessageBody(
                 account = account,
                 password = password,
                 folderRemoteName = message.folderRemoteName,
                 uid = message.uid,
-                localMessageId = message.id
+                localMessageId = message.id,
+                markAsRead = wasUnread
             )
             db.updateMessageBody(
                 messageId = message.id,
@@ -184,7 +228,17 @@ class MailRepository(
         val dest = File(File(context.cacheDir, "attachments"), "${message.id}_${attachment.partIndex}_$safeName")
         if (account.isDemo) {
             dest.parentFile?.mkdirs()
-            dest.writeText("HoleRord demo attachment: ${attachment.fileName}\n")
+            if (AttachmentStorage.isPreviewableImage(attachment.mimeType, attachment.fileName)) {
+                val bmp = Bitmap.createBitmap(160, 160, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bmp)
+                canvas.drawColor(Color.parseColor("#FF5757"))
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+                canvas.drawCircle(80f, 80f, 44f, paint)
+                dest.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 90, it) }
+                bmp.recycle()
+            } else {
+                dest.writeText("HoleRord demo attachment: ${attachment.fileName}\n")
+            }
             return@withContext dest
         }
         val password = resolveSecret(account)

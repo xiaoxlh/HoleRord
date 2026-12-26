@@ -16,6 +16,7 @@ import com.xiaoxlh.holerord.data.remote.OAuthProviderConfig
 import com.xiaoxlh.holerord.data.remote.PkceSession
 import com.xiaoxlh.holerord.sync.SyncScheduler
 import com.xiaoxlh.holerord.ui.i18n.AppLanguage
+import com.xiaoxlh.holerord.ui.i18n.stringsFor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -26,6 +27,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
+import java.net.ConnectException
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 
 data class HoleRordUiState(
     val isReady: Boolean = false,
@@ -37,6 +42,8 @@ data class HoleRordUiState(
     val messages: List<MailMessage> = emptyList(),
     val drafts: List<DraftMessage> = emptyList(),
     val isSyncing: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val canLoadMore: Boolean = true,
     val readerMessage: MailMessage? = null,
     val readerAttachments: List<MailAttachment> = emptyList(),
     val isLoadingReader: Boolean = false,
@@ -74,6 +81,22 @@ class HoleRordController(
 
     fun clearBanner() {
         _uiState.update { it.copy(errorBanner = null, statusNotice = null) }
+    }
+
+    private fun formatFriendlyError(err: Throwable): String {
+        val base = err.localizedMessage ?: err.javaClass.simpleName
+        val isNetError = err is UnknownHostException ||
+            err is SocketTimeoutException ||
+            err is ConnectException ||
+            err is SocketException ||
+            err.cause is UnknownHostException ||
+            err.cause is SocketTimeoutException ||
+            err.cause is ConnectException
+        return if (isNetError) {
+            base + stringsFor(_uiState.value.settings.language).networkSleepTip
+        } else {
+            base
+        }
     }
 
     fun setLanguage(language: AppLanguage) {
@@ -202,10 +225,53 @@ class HoleRordController(
                 repository.getMessages(account.id, folder.remoteName, folder.role)
             }
             _uiState.update {
-                it.copy(activeFolder = folder, messages = messages, drafts = drafts, errorBanner = null)
+                it.copy(
+                    activeFolder = folder,
+                    messages = messages,
+                    drafts = drafts,
+                    canLoadMore = !account.isDemo && folder.role != FolderRole.STARRED && folder.role != FolderRole.DRAFTS,
+                    errorBanner = null
+                )
             }
             if (!account.isDemo && folder.role != FolderRole.STARRED && folder.role != FolderRole.DRAFTS) {
                 syncActiveFolder()
+            }
+        }
+    }
+
+    fun markAllRead() {
+        val account = _uiState.value.activeAccount ?: return
+        val folder = _uiState.value.activeFolder ?: return
+        if (folder.role == FolderRole.STARRED || folder.role == FolderRole.DRAFTS) return
+        scope.launch {
+            runCatching {
+                repository.markAllRead(account, folder.remoteName)
+            }.onFailure { err ->
+                _uiState.update { it.copy(errorBanner = formatFriendlyError(err)) }
+            }
+            refreshMessagesQuietly()
+        }
+    }
+
+    fun loadMoreMessages() {
+        val account = _uiState.value.activeAccount ?: return
+        val folder = _uiState.value.activeFolder ?: return
+        if (account.isDemo || folder.role == FolderRole.STARRED || folder.role == FolderRole.DRAFTS) return
+        if (_uiState.value.isLoadingMore || _uiState.value.isSyncing) return
+        val loadedCount = _uiState.value.messages.size
+        scope.launch {
+            _uiState.update { it.copy(isLoadingMore = true, errorBanner = null) }
+            runCatching {
+                repository.loadMoreMessages(account, folder.remoteName, loadedCount)
+            }.onSuccess { fetched ->
+                val accounts = repository.getAccounts()
+                val refreshed = accounts.firstOrNull { it.id == account.id } ?: account
+                loadAccountState(accounts, refreshed, preferredFolderRemote = folder.remoteName)
+                _uiState.update {
+                    it.copy(isLoadingMore = false, canLoadMore = fetched >= _uiState.value.settings.maxCachedPerFolder)
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isLoadingMore = false, errorBanner = formatFriendlyError(err)) }
             }
         }
     }
@@ -224,7 +290,7 @@ class HoleRordController(
                 }
                 repository.syncFolderMessages(account, folder.remoteName)
             }.onFailure { err ->
-                _uiState.update { it.copy(errorBanner = err.localizedMessage ?: err.javaClass.simpleName) }
+                _uiState.update { it.copy(errorBanner = formatFriendlyError(err)) }
             }
             val accounts = repository.getAccounts()
             val refreshed = accounts.firstOrNull { it.id == account.id } ?: account
@@ -384,40 +450,55 @@ class HoleRordController(
         }
     }
 
-    fun openMessage(messageId: Long) {
+    fun openMessageFromNotification(accountId: Long, messageId: Long) {
         scope.launch {
-            val cached = repository.getMessage(messageId) ?: return@launch
-            val account = _uiState.value.accounts.firstOrNull { it.id == cached.accountId }
-                ?: repository.getAccounts().firstOrNull { it.id == cached.accountId }
-                ?: return@launch
+            val accounts = repository.getAccounts()
+            if (accountId > 0L && _uiState.value.activeAccount?.id != accountId) {
+                val targetAccount = accounts.firstOrNull { it.id == accountId }
+                if (targetAccount != null) {
+                    loadAccountState(accounts, targetAccount, preferredFolderRemote = null)
+                }
+            }
+            openMessageInternal(messageId)
+        }
+    }
 
+    fun openMessage(messageId: Long) {
+        scope.launch { openMessageInternal(messageId) }
+    }
+
+    private suspend fun openMessageInternal(messageId: Long) {
+        val cached = repository.getMessage(messageId) ?: return
+        val account = _uiState.value.accounts.firstOrNull { it.id == cached.accountId }
+            ?: repository.getAccounts().firstOrNull { it.id == cached.accountId }
+            ?: return
+
+        _uiState.update {
+            it.copy(
+                readerMessage = cached,
+                readerAttachments = repository.getAttachments(messageId),
+                isLoadingReader = !cached.isBodyLoaded && !account.isDemo,
+                errorBanner = null
+            )
+        }
+
+        runCatching {
+            repository.loadFullMessage(account, cached)
+        }.onSuccess { (full, attachments) ->
             _uiState.update {
                 it.copy(
-                    readerMessage = cached,
-                    readerAttachments = repository.getAttachments(messageId),
-                    isLoadingReader = !cached.isBodyLoaded && !account.isDemo,
-                    errorBanner = null
+                    readerMessage = full,
+                    readerAttachments = attachments,
+                    isLoadingReader = false
                 )
             }
-
-            runCatching {
-                repository.loadFullMessage(account, cached)
-            }.onSuccess { (full, attachments) ->
-                _uiState.update {
-                    it.copy(
-                        readerMessage = full,
-                        readerAttachments = attachments,
-                        isLoadingReader = false
-                    )
-                }
-                refreshMessagesQuietly()
-            }.onFailure { err ->
-                _uiState.update {
-                    it.copy(
-                        isLoadingReader = false,
-                        errorBanner = err.localizedMessage ?: err.javaClass.simpleName
-                    )
-                }
+            refreshMessagesQuietly()
+        }.onFailure { err ->
+            _uiState.update {
+                it.copy(
+                    isLoadingReader = false,
+                    errorBanner = formatFriendlyError(err)
+                )
             }
         }
     }
@@ -498,7 +579,7 @@ class HoleRordController(
                 refreshMessagesQuietly()
                 onSuccess()
             }.onFailure { err ->
-                onError(err.localizedMessage ?: err.javaClass.simpleName)
+                onError(formatFriendlyError(err))
             }
         }
     }
@@ -558,7 +639,7 @@ class HoleRordController(
                 _uiState.update { it.copy(searchResults = results, isSearching = false) }
             }.onFailure { err ->
                 _uiState.update {
-                    it.copy(isSearching = false, errorBanner = err.localizedMessage ?: err.javaClass.simpleName)
+                    it.copy(isSearching = false, errorBanner = formatFriendlyError(err))
                 }
             }
         }

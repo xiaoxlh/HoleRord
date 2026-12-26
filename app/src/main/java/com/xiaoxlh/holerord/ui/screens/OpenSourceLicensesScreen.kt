@@ -76,6 +76,12 @@ private val bundledNotices = listOf(
         notice = "Compatibility bridge for non-Wear OS smartwatches by Star-ZER0 (github.com/Star-ZER0/cnwearoverlay). Licensed under the Apache License, Version 2.0."
     ),
     OpenSourceDependency(
+        name = "ZXing Core",
+        version = "3.5.3",
+        license = "Apache License 2.0",
+        notice = "Copyright (C) ZXing authors. QR Code encoder licensed under the Apache License, Version 2.0."
+    ),
+    OpenSourceDependency(
         name = "Material Symbols Rounded",
         version = "Icon set",
         license = "Apache License 2.0",

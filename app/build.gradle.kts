@@ -12,7 +12,22 @@ val localProps = Properties().apply {
 }
 
 fun localProp(key: String): String =
-    (localProps.getProperty(key) ?: "").replace("\\", "\\\\").replace("\"", "\\\"")
+    (localProps.getProperty(key) ?: System.getenv(key) ?: "")
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+
+fun propOrEnv(key: String): String =
+    (localProps.getProperty(key) ?: System.getenv(key) ?: "").trim()
+
+val releaseStoreFile = propOrEnv("RELEASE_STORE_FILE")
+val releaseStorePassword = propOrEnv("RELEASE_STORE_PASSWORD")
+val releaseKeyAlias = propOrEnv("RELEASE_KEY_ALIAS")
+val releaseKeyPassword = propOrEnv("RELEASE_KEY_PASSWORD")
+val hasReleaseSigning = releaseStoreFile.isNotEmpty() &&
+    releaseStorePassword.isNotEmpty() &&
+    releaseKeyAlias.isNotEmpty() &&
+    releaseKeyPassword.isNotEmpty() &&
+    file(releaseStoreFile).exists()
 
 android {
     namespace = "com.xiaoxlh.holerord"
@@ -29,10 +44,24 @@ android {
         manifestPlaceholders["oauthRedirectScheme"] = "com.xiaoxlh.holerord"
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseStoreFile)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             // Public release ships Outlook OAuth Client ID only; Gmail uses App Passwords.
             buildConfigField("String", "GMAIL_OAUTH_CLIENT_ID", "\"\"")
             proguardFiles(
@@ -91,6 +120,9 @@ dependencies {
     // Direct IMAP/SMTP mail engine (no GMS/Play Services required)
     implementation(libs.android.mail)
     implementation(libs.android.activation)
+
+    // Pure-Java QR code generator for Outlook Device Code login (no network/GMS)
+    implementation(libs.zxing.core)
 
     testImplementation(libs.junit)
 }

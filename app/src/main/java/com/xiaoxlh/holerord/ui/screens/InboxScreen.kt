@@ -32,6 +32,7 @@ import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.IconButtonDefaults
 import androidx.wear.compose.material3.ListHeader
 import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.compose.material3.OutlinedButton
 import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.TitleCard
@@ -63,6 +64,8 @@ fun InboxScreen(
     onOpenFolders: () -> Unit,
     onOpenSearch: () -> Unit,
     onRefresh: () -> Unit,
+    onMarkAllRead: () -> Unit,
+    onLoadMore: () -> Unit,
     onDismissBanner: () -> Unit
 ) {
     val s = appStrings()
@@ -311,6 +314,68 @@ fun InboxScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                }
+            }
+
+            if (unread > 0 && !isDraftsFolder && state.activeFolder?.role != FolderRole.STARRED) {
+                item(key = "mark_all_read") {
+                    OutlinedButton(
+                        onClick = onMarkAllRead,
+                        transformation = SurfaceTransformation(spec),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .transformedHeight(this, spec),
+                        icon = {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_mark_read),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = s.markAllRead,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    )
+                }
+            }
+
+            if (!isDraftsFolder &&
+                state.activeAccount?.isDemo == false &&
+                state.activeFolder?.role != FolderRole.STARRED &&
+                state.canLoadMore &&
+                state.messages.isNotEmpty()
+            ) {
+                item(key = "load_more") {
+                    OutlinedButton(
+                        onClick = onLoadMore,
+                        enabled = !state.isLoadingMore && !state.isSyncing,
+                        transformation = SurfaceTransformation(spec),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .transformedHeight(this, spec),
+                        icon = {
+                            if (state.isLoadingMore) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_refresh),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        },
+                        label = {
+                            Text(
+                                text = if (state.isLoadingMore) s.loadingMore else s.loadMore,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    )
                 }
             }
         }

@@ -8,3 +8,9 @@ OUTLOOK_OAUTH_CLIENT_ID=
 # Optional (debug builds only): Google Cloud Android OAuth Client ID for Gmail PKCE.
 # Release builds default to Gmail App Passwords.
 GMAIL_OAUTH_CLIENT_ID=
+
+# Optional: Release signing keystore (keep keystore and passwords outside git!)
+# RELEASE_STORE_FILE=C\:\\Users\\YOUR_USER\\.android\\holerord-release.jks
+# RELEASE_STORE_PASSWORD=your_store_password
+# RELEASE_KEY_ALIAS=holerord
+# RELEASE_KEY_PASSWORD=your_key_password
