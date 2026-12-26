@@ -21,6 +21,7 @@ sealed interface Route {
     data object Accounts : Route
     data class AddAccount(val providerId: String? = null) : Route
     data object Settings : Route
+    data object Storage : Route
     data object AccentColor : Route
     data object About : Route
     data object OpenSourceLicenses : Route

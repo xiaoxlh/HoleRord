@@ -1,7 +1,5 @@
 package com.xiaoxlh.holerord.ui.components
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,9 +29,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -45,17 +45,21 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnItemScope
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnState
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
+import androidx.wear.compose.material3.Card
+import androidx.wear.compose.material3.CardDefaults
 import androidx.wear.compose.material3.EdgeButton
 import androidx.wear.compose.material3.EdgeButtonSize
 import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.compose.material3.OutlinedCard
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
@@ -196,6 +200,7 @@ fun TransformingLazyColumnItemScope.WearFieldRow(
         label = {
             Text(
                 text = label,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -331,7 +336,8 @@ fun AdaptiveEdgeAction(
 }
 
 @Composable
-fun StatusBanner(
+fun TransformingLazyColumnItemScope.StatusBanner(
+    spec: TransformationSpec,
     text: String,
     isError: Boolean,
     onDismiss: () -> Unit,
@@ -339,13 +345,16 @@ fun StatusBanner(
 ) {
     val bg = if (isError) HoleRordColors.ErrorContainer else MaterialTheme.colorScheme.primaryContainer
     val fg = if (isError) HoleRordColors.OnErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer
-    Box(
+    Card(
+        onClick = onDismiss,
+        transformation = SurfaceTransformation(spec),
+        colors = CardDefaults.cardColors(
+            containerColor = bg,
+            contentColor = fg
+        ),
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(bg)
-            .clickable(onClick = onDismiss)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .transformedHeight(this, spec)
     ) {
         Text(
             text = text,
@@ -354,6 +363,37 @@ fun StatusBanner(
             maxLines = 3,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+@Composable
+fun TransformingLazyColumnItemScope.SpamWarningBanner(
+    spec: TransformationSpec,
+    title: String,
+    body: String,
+    modifier: Modifier = Modifier
+) {
+    OutlinedCard(
+        onClick = {},
+        enabled = false,
+        transformation = SurfaceTransformation(spec),
+        modifier = modifier
+            .fillMaxWidth()
+            .transformedHeight(this, spec)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = HoleRordColors.StarGold
+            )
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodySmall,
+                color = HoleRordColors.OnSurfaceVariant
+            )
+        }
     }
 }
 
@@ -376,17 +416,18 @@ fun RichMailBody(
     plainFallback: String,
     showPlainOnly: Boolean,
     linksHeader: String,
+    onLinkClick: (url: String, label: String?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val accent = MaterialTheme.colorScheme.primary
-    val context = LocalContext.current
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (showPlainOnly || parsed.blocks.isEmpty()) {
+            val rawPlain = plainFallback.ifBlank { parsed.plainText }
             Text(
-                text = plainFallback.ifBlank { parsed.plainText },
+                text = linkifyPlainText(rawPlain, accent, onLinkClick),
                 style = MaterialTheme.typography.bodyMedium,
                 color = HoleRordColors.OnSurface
             )
@@ -403,12 +444,13 @@ fun RichMailBody(
                         } else {
                             MaterialTheme.typography.titleSmall
                         },
+                        fontWeight = FontWeight.Bold,
                         color = HoleRordColors.OnSurface
                     )
                 }
                 is RichBlock.Paragraph -> {
                     Text(
-                        text = spansToAnnotatedString(block.spans, accent),
+                        text = spansToAnnotatedString(block.spans, accent, onLinkClick),
                         style = MaterialTheme.typography.bodyMedium,
                         color = HoleRordColors.OnSurface
                     )
@@ -443,7 +485,7 @@ fun RichMailBody(
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = spansToAnnotatedString(block.spans, accent),
+                            text = spansToAnnotatedString(block.spans, accent, onLinkClick),
                             style = MaterialTheme.typography.bodyMedium,
                             color = HoleRordColors.OnSurface,
                             modifier = Modifier.weight(1f)
@@ -466,12 +508,14 @@ fun RichMailBody(
             Text(
                 text = linksHeader,
                 style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
                 color = HoleRordColors.OnSurfaceVariant
             )
             parsed.links.take(6).forEach { (label, url) ->
                 Text(
                     text = "${label.take(36)} ↗",
                     style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -479,14 +523,7 @@ fun RichMailBody(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(HoleRordColors.Surface)
-                        .clickable {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                )
-                            }
-                        }
+                        .clickable { onLinkClick(url, label) }
                         .padding(horizontal = 10.dp, vertical = 7.dp)
                 )
             }
@@ -494,7 +531,52 @@ fun RichMailBody(
     }
 }
 
-private fun spansToAnnotatedString(spans: List<RichSpan>, accent: Color) = buildAnnotatedString {
+private val PLAIN_URL_REGEX = Regex("""(https?://[^\s<>"']+|www\.[^\s<>"']+)""")
+private const val URL_TRAILING_PUNCT = ".,;:!?)]}」』。，"
+
+private fun linkifyPlainText(
+    text: String,
+    accent: Color,
+    onLinkClick: (url: String, label: String?) -> Unit
+): AnnotatedString = buildAnnotatedString {
+    var cursor = 0
+    for (match in PLAIN_URL_REGEX.findAll(text)) {
+        if (match.range.first > cursor) {
+            append(text.substring(cursor, match.range.first))
+        }
+        val raw = match.value
+        val trimmed = raw.trimEnd { it in URL_TRAILING_PUNCT }
+        val tail = raw.substring(trimmed.length)
+        if (trimmed.isNotEmpty()) {
+            val link = LinkAnnotation.Clickable(
+                tag = trimmed,
+                styles = TextLinkStyles(
+                    style = SpanStyle(
+                        color = accent,
+                        textDecoration = TextDecoration.Underline
+                    )
+                ),
+                linkInteractionListener = { onLinkClick(trimmed, null) }
+            )
+            withLink(link) {
+                append(trimmed)
+            }
+        }
+        if (tail.isNotEmpty()) {
+            append(tail)
+        }
+        cursor = match.range.last + 1
+    }
+    if (cursor < text.length) {
+        append(text.substring(cursor))
+    }
+}
+
+private fun spansToAnnotatedString(
+    spans: List<RichSpan>,
+    accent: Color,
+    onLinkClick: (url: String, label: String?) -> Unit
+) = buildAnnotatedString {
     for (span in spans) {
         val style = SpanStyle(
             fontWeight = if (span.bold) FontWeight.Bold else null,
@@ -507,8 +589,27 @@ private fun spansToAnnotatedString(spans: List<RichSpan>, accent: Color) = build
             background = if (span.code) HoleRordColors.SurfaceHigh else Color.Unspecified,
             color = if (span.linkUrl != null) accent else Color.Unspecified
         )
-        withStyle(style) {
-            append(span.text)
+        val url = span.linkUrl
+        if (url != null) {
+            val link = LinkAnnotation.Clickable(
+                tag = url,
+                styles = TextLinkStyles(
+                    style = SpanStyle(
+                        color = accent,
+                        textDecoration = TextDecoration.Underline
+                    )
+                ),
+                linkInteractionListener = { onLinkClick(url, span.text) }
+            )
+            withLink(link) {
+                withStyle(style) {
+                    append(span.text)
+                }
+            }
+        } else {
+            withStyle(style) {
+                append(span.text)
+            }
         }
     }
 }

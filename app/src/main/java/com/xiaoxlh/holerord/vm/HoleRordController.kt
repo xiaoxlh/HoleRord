@@ -11,6 +11,9 @@ import com.xiaoxlh.holerord.data.model.MailAccount
 import com.xiaoxlh.holerord.data.model.MailAttachment
 import com.xiaoxlh.holerord.data.model.MailFolder
 import com.xiaoxlh.holerord.data.model.MailMessage
+import com.xiaoxlh.holerord.data.model.OutgoingAttachment
+import com.xiaoxlh.holerord.data.model.StorageCleanAction
+import com.xiaoxlh.holerord.data.model.StorageStats
 import com.xiaoxlh.holerord.data.remote.DeviceCodeSession
 import com.xiaoxlh.holerord.data.remote.OAuthProviderConfig
 import com.xiaoxlh.holerord.data.remote.PkceSession
@@ -52,6 +55,8 @@ data class HoleRordUiState(
     val oauthDeviceSession: DeviceCodeSession? = null,
     val oauthRemainingSec: Int = 0,
     val oauthError: String? = null,
+    val storageStats: StorageStats? = null,
+    val isCleaningStorage: Boolean = false,
     val statusNotice: String? = null,
     val errorBanner: String? = null
 )
@@ -570,6 +575,8 @@ class HoleRordController(
         cc: String,
         subject: String,
         body: String,
+        htmlBody: String?,
+        attachments: List<OutgoingAttachment>,
         inReplyTo: String,
         draftId: Long,
         onSuccess: () -> Unit,
@@ -578,7 +585,7 @@ class HoleRordController(
         val account = _uiState.value.activeAccount ?: return
         scope.launch {
             runCatching {
-                repository.sendEmail(account, to, cc, subject, body, inReplyTo, draftId)
+                repository.sendEmail(account, to, cc, subject, body, htmlBody, attachments, inReplyTo, draftId)
             }.onSuccess {
                 refreshMessagesQuietly()
                 onSuccess()
@@ -649,11 +656,24 @@ class HoleRordController(
         }
     }
 
-    fun clearCache(notice: String) {
+    fun refreshStorageStats() {
         scope.launch {
-            repository.clearCache()
+            val stats = runCatching { repository.getStorageStats() }.getOrNull()
+            if (stats != null) {
+                _uiState.update { it.copy(storageStats = stats) }
+            }
+        }
+    }
+
+    fun cleanStorage(action: StorageCleanAction, onDone: () -> Unit) {
+        if (_uiState.value.isCleaningStorage) return
+        scope.launch {
+            _uiState.update { it.copy(isCleaningStorage = true) }
+            runCatching { repository.cleanStorage(action) }
             refreshAllFromLocal(autoSyncRemote = false)
-            _uiState.update { it.copy(statusNotice = notice) }
+            val stats = runCatching { repository.getStorageStats() }.getOrNull()
+            _uiState.update { it.copy(storageStats = stats ?: it.storageStats, isCleaningStorage = false) }
+            onDone()
         }
     }
 

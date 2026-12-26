@@ -22,7 +22,6 @@ import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.ListHeader
 import androidx.wear.compose.material3.ListSubHeader
 import androidx.wear.compose.material3.MaterialTheme
-import androidx.wear.compose.material3.OutlinedButton
 import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.SwitchButton
 import androidx.wear.compose.material3.Text
@@ -50,7 +49,7 @@ fun SettingsScreen(
     onSelectFontScale: (Float) -> Unit,
     onOpenAccentColor: () -> Unit,
     onManageAccounts: () -> Unit,
-    onClearCache: () -> Unit,
+    onOpenStorage: () -> Unit,
     onOpenAbout: () -> Unit
 ) {
     val s = appStrings()
@@ -218,13 +217,15 @@ fun SettingsScreen(
             }
 
             item {
-                OutlinedButton(
-                    onClick = onClearCache,
+                FilledTonalButton(
+                    onClick = onOpenStorage,
                     transformation = SurfaceTransformation(spec),
                     modifier = Modifier
                         .fillMaxWidth()
                         .transformedHeight(this, spec),
-                    label = { Text(s.clearCache) }
+                    icon = { Icon(painterResource(R.drawable.ic_storage), null, modifier = Modifier.size(18.dp)) },
+                    label = { Text(s.storage) },
+                    secondaryLabel = { Text(s.storageManageHint, color = HoleRordColors.OnSurfaceVariant) }
                 )
             }
 

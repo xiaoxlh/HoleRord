@@ -1,8 +1,12 @@
 package com.xiaoxlh.holerord.ui.screens
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,11 +27,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
@@ -55,7 +64,10 @@ import com.xiaoxlh.holerord.data.model.MailMessage
 import com.xiaoxlh.holerord.data.remote.RichHtmlParser
 import com.xiaoxlh.holerord.ui.components.AdaptiveEdgeAction
 import com.xiaoxlh.holerord.ui.components.AdaptiveScreenScaffold
+import com.xiaoxlh.holerord.ui.components.LinkSafetyInspector
+import com.xiaoxlh.holerord.ui.components.LinkSafetyReport
 import com.xiaoxlh.holerord.ui.components.RichMailBody
+import com.xiaoxlh.holerord.ui.components.SpamWarningBanner
 import com.xiaoxlh.holerord.ui.components.formatFullTimestamp
 import com.xiaoxlh.holerord.ui.i18n.appStrings
 import com.xiaoxlh.holerord.ui.theme.HoleRordColors
@@ -69,6 +81,7 @@ fun MessageReaderScreen(
     message: MailMessage?,
     attachments: List<MailAttachment>,
     isLoading: Boolean,
+    isSpam: Boolean = false,
     onReply: (MailMessage) -> Unit,
     onReplyAll: (MailMessage) -> Unit,
     onForward: (MailMessage) -> Unit,
@@ -76,6 +89,7 @@ fun MessageReaderScreen(
     onToggleRead: (MailMessage) -> Unit,
     onArchive: (MailMessage) -> Unit,
     onDelete: (MailMessage) -> Unit,
+    onComposeTo: (String) -> Unit,
     onDownloadAttachment: (MailMessage, MailAttachment, onReady: (File) -> Unit, onError: (String) -> Unit) -> Unit
 ) {
     val s = appStrings()
@@ -84,8 +98,30 @@ fun MessageReaderScreen(
     val spec = rememberAdaptiveTransformationSpec(metrics)
     var showPlainOnly by remember(message?.id) { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var pendingLinkReport by remember { mutableStateOf<LinkSafetyReport?>(null) }
     var downloadingPartIndex by remember { mutableStateOf<Int?>(null) }
     var previewImage by remember { mutableStateOf<Pair<MailAttachment, File>?>(null) }
+
+    val handleLink: (String, String?) -> Unit = { raw, label ->
+        val url = raw.trim()
+        when {
+            url.startsWith("mailto:", ignoreCase = true) -> {
+                onComposeTo(Uri.decode(url.substring(7).substringBefore('?')))
+            }
+            url.startsWith("http://", ignoreCase = true) ||
+                url.startsWith("https://", ignoreCase = true) ||
+                url.startsWith("www.", ignoreCase = true) -> {
+                pendingLinkReport = LinkSafetyInspector.inspect(
+                    rawUrl = url,
+                    displayLabel = label,
+                    isSpamSource = isSpam
+                )
+            }
+            else -> {
+                Toast.makeText(context, s.linkUnsupported, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     if (message == null) {
         Box(
@@ -145,6 +181,7 @@ fun MessageReaderScreen(
                 ) {
                     Text(
                         text = message.subject.ifBlank { s.noSubject },
+                        fontWeight = FontWeight.Bold,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -163,6 +200,7 @@ fun MessageReaderScreen(
                     Text(
                         text = message.fromName.ifBlank { message.fromEmail },
                         style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
                         color = HoleRordColors.OnSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -192,10 +230,21 @@ fun MessageReaderScreen(
                             Text(
                                 text = if (showPlainOnly) s.richView else s.plainView,
                                 style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
                     }
+                }
+            }
+
+            if (isSpam) {
+                item(key = "reader_spam_warning") {
+                    SpamWarningBanner(
+                        spec = spec,
+                        title = s.spamRiskTitle,
+                        body = s.spamRiskBody
+                    )
                 }
             }
 
@@ -219,6 +268,7 @@ fun MessageReaderScreen(
                         plainFallback = message.textBody.ifBlank { message.snippet },
                         showPlainOnly = showPlainOnly,
                         linksHeader = s.linksFound,
+                        onLinkClick = handleLink,
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
                     )
                 }
@@ -400,6 +450,139 @@ fun MessageReaderScreen(
         dismissButton = {
             CompactButton(
                 onClick = { showDeleteDialog = false },
+                colors = ButtonDefaults.filledTonalButtonColors()
+            ) { Text(s.cancel) }
+        }
+    )
+
+    AlertDialog(
+        visible = pendingLinkReport != null,
+        onDismissRequest = { pendingLinkReport = null },
+        title = {
+            val report = pendingLinkReport
+            Text(
+                text = if (report?.isHighRisk == true) s.openLinkHighRiskTitle else s.openLinkTitle,
+                fontWeight = FontWeight.Bold,
+                color = if (report?.isHighRisk == true) HoleRordColors.Error else HoleRordColors.OnSurface
+            )
+        },
+        text = {
+            val report = pendingLinkReport
+            if (report != null) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    val domainBg = if (report.isHighRisk) HoleRordColors.ErrorContainer else HoleRordColors.SurfaceHigh
+                    val domainBorder = if (report.isHighRisk) HoleRordColors.Error.copy(alpha = 0.7f) else HoleRordColors.OutlineVariant
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(domainBg)
+                            .border(1.dp, domainBorder, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = s.openLinkDomainLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (report.isHighRisk) HoleRordColors.OnErrorContainer else HoleRordColors.OnSurfaceVariant
+                        )
+                        Text(
+                            text = report.host.ifBlank { report.normalizedUrl },
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (report.isHighRisk) HoleRordColors.OnErrorContainer else MaterialTheme.colorScheme.primary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (report.isSpamSource) {
+                        Text(
+                            text = s.linkRiskSpam,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = HoleRordColors.StarGold
+                        )
+                    }
+                    if (report.isDomainMismatch) {
+                        Text(
+                            text = s.linkRiskMismatch,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = HoleRordColors.Error
+                        )
+                    }
+                    if (report.isSuspiciousHost) {
+                        Text(
+                            text = s.linkRiskSuspiciousHost,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = HoleRordColors.Error
+                        )
+                    }
+                    if (report.isInsecureHttp) {
+                        Text(
+                            text = s.linkRiskHttp,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = HoleRordColors.StarGold
+                        )
+                    }
+                    Text(
+                        text = s.openLinkSecurityTip,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = HoleRordColors.OnSurfaceVariant
+                    )
+                    Text(
+                        text = report.normalizedUrl,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = HoleRordColors.OnSurfaceVariant.copy(alpha = 0.85f),
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            val isHighRisk = pendingLinkReport?.isHighRisk == true
+            CompactButton(
+                onClick = {
+                    val url = pendingLinkReport?.normalizedUrl
+                    pendingLinkReport = null
+                    if (url != null) {
+                        try {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        } catch (_: ActivityNotFoundException) {
+                            Toast.makeText(context, s.noBrowserFound, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                },
+                colors = if (isHighRisk) {
+                    ButtonDefaults.buttonColors(
+                        containerColor = HoleRordColors.Error,
+                        contentColor = Color(0xFF200001)
+                    )
+                } else {
+                    ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
+                }
+            ) {
+                Text(
+                    text = if (isHighRisk) s.openLinkAnyway else s.openLinkConfirm,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        dismissButton = {
+            CompactButton(
+                onClick = { pendingLinkReport = null },
                 colors = ButtonDefaults.filledTonalButtonColors()
             ) { Text(s.cancel) }
         }

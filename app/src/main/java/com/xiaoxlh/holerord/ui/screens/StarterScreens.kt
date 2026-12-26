@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,6 +53,8 @@ import com.xiaoxlh.holerord.R
 import com.xiaoxlh.holerord.ui.components.AdaptiveEdgeAction
 import com.xiaoxlh.holerord.ui.components.AdaptiveScreenScaffold
 import com.xiaoxlh.holerord.ui.i18n.AppLanguage
+import com.xiaoxlh.holerord.ui.i18n.ChineseStrings
+import com.xiaoxlh.holerord.ui.i18n.EnglishStrings
 import com.xiaoxlh.holerord.ui.i18n.appStrings
 import com.xiaoxlh.holerord.ui.theme.HoleRordColors
 import com.xiaoxlh.holerord.ui.theme.WatchMetrics
@@ -119,28 +122,39 @@ fun StarterBrandScreen(
                 }
         ) {
             StepDots(currentStep = 0)
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             Image(
                 painter = painterResource(R.drawable.holerord_logo),
                 contentDescription = s.appName,
                 modifier = Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(15.dp))
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
                 text = s.appName,
                 style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
                 color = HoleRordColors.OnSurface,
                 textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                text = s.welcomeTagline,
+                text = ChineseStrings.welcomeTagline,
                 style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
                 color = HoleRordColors.OnSurfaceVariant,
                 textAlign = TextAlign.Center,
-                maxLines = 2,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(1.dp))
+            Text(
+                text = EnglishStrings.welcomeTagline,
+                style = MaterialTheme.typography.bodyExtraSmall,
+                color = HoleRordColors.OnSurfaceVariant.copy(alpha = 0.85f),
+                textAlign = TextAlign.Center,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -152,7 +166,7 @@ fun StarterBrandScreen(
         ) {
             AdaptiveEdgeAction(
                 metrics = metrics,
-                label = s.starterGetStarted,
+                label = "${ChineseStrings.starterGetStarted} / ${EnglishStrings.starterGetStarted}",
                 iconRes = null,
                 onClick = onStart
             )
@@ -309,6 +323,7 @@ private fun androidx.wear.compose.foundation.lazy.TransformingLazyColumnItemScop
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
                     color = HoleRordColors.OnSurface
                 )
                 Text(
@@ -407,6 +422,7 @@ fun StarterTermsScreen(
                         Text(
                             text = s.starterTermsSectionTitle,
                             style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
@@ -431,6 +447,7 @@ fun StarterTermsScreen(
                         Text(
                             text = s.starterPrivacySectionTitle,
                             style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(

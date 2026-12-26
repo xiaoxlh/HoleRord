@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,12 +72,25 @@ fun AddAccountScreen(
     oauthDeviceSession: DeviceCodeSession?,
     oauthRemainingSec: Int,
     oauthError: String?,
+    onPickProvider: (String) -> Unit,
     onTestAndSave: (MailAccount, String, onSuccess: () -> Unit, onError: (String) -> Unit) -> Unit,
     onStartDeviceCodeOAuth: (MailAccount, OAuthProviderConfig, String, onSuccess: () -> Unit, onError: (String) -> Unit) -> Unit,
     onStartPkceOAuth: (MailAccount, OAuthProviderConfig, String, onOpenUrl: (String) -> Unit, onSuccess: () -> Unit, onError: (String) -> Unit) -> Unit,
     onCancelOAuth: () -> Unit,
     onSaved: () -> Unit
 ) {
+    if (initialProviderId == null) {
+        ProviderChooserStep(
+            metrics = metrics,
+            onPick = { onPickProvider(it.id) }
+        )
+        return
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { onCancelOAuth() }
+    }
+
     if (oauthDeviceSession != null) {
         OAuthDeviceLoginScreen(
             metrics = metrics,
@@ -88,26 +102,15 @@ fun AddAccountScreen(
         return
     }
 
-    var selectedProvider by remember {
-        mutableStateOf(initialProviderId?.let { MailProviders.byId(it) })
-    }
-
-    if (selectedProvider == null) {
-        ProviderChooserStep(
-            metrics = metrics,
-            onPick = { selectedProvider = it }
-        )
-    } else {
-        AccountCredentialsStep(
-            metrics = metrics,
-            preset = selectedProvider!!,
-            onChangeProvider = { selectedProvider = null },
-            onTestAndSave = onTestAndSave,
-            onStartDeviceCodeOAuth = onStartDeviceCodeOAuth,
-            onStartPkceOAuth = onStartPkceOAuth,
-            onSaved = onSaved
-        )
-    }
+    val preset = remember(initialProviderId) { MailProviders.byId(initialProviderId) }
+    AccountCredentialsStep(
+        metrics = metrics,
+        preset = preset,
+        onTestAndSave = onTestAndSave,
+        onStartDeviceCodeOAuth = onStartDeviceCodeOAuth,
+        onStartPkceOAuth = onStartPkceOAuth,
+        onSaved = onSaved
+    )
 }
 
 @Composable
@@ -180,7 +183,6 @@ private fun ProviderChooserStep(
 private fun AccountCredentialsStep(
     metrics: WatchMetrics,
     preset: MailProviderPreset,
-    onChangeProvider: () -> Unit,
     onTestAndSave: (MailAccount, String, onSuccess: () -> Unit, onError: (String) -> Unit) -> Unit,
     onStartDeviceCodeOAuth: (MailAccount, OAuthProviderConfig, String, onSuccess: () -> Unit, onError: (String) -> Unit) -> Unit,
     onStartPkceOAuth: (MailAccount, OAuthProviderConfig, String, onOpenUrl: (String) -> Unit, onSuccess: () -> Unit, onError: (String) -> Unit) -> Unit,
@@ -246,6 +248,7 @@ private fun AccountCredentialsStep(
             placeholder = when (field) {
                 AccountField.EMAIL -> "name@domain.com"
                 AccountField.OAUTH_CLIENT_ID -> "xxxx-xxxx-xxxx"
+                AccountField.DISPLAY_NAME -> email.trim().substringBefore('@').ifBlank { s.displayNamePlaceholder }
                 AccountField.IMAP_HOST -> "imap.example.com"
                 AccountField.IMAP_PORT -> "993"
                 AccountField.SMTP_HOST -> "smtp.example.com"
@@ -409,7 +412,7 @@ private fun AccountCredentialsStep(
                     useOAuth && oauthConfig != null -> s.oauthStartLogin
                     else -> s.testAndSave
                 },
-                iconRes = R.drawable.ic_check,
+                iconRes = if (useOAuth && oauthConfig != null && !isTesting) null else R.drawable.ic_check,
                 enabled = !isTesting,
                 onClick = ::submit
             )
@@ -481,7 +484,7 @@ private fun AccountCredentialsStep(
             }
 
             errorMsg?.let { err ->
-                item { StatusBanner(text = err, isError = true, onDismiss = { errorMsg = null }) }
+                item { StatusBanner(spec = spec, text = err, isError = true, onDismiss = { errorMsg = null }) }
             }
 
             if (isTesting) {
@@ -498,15 +501,20 @@ private fun AccountCredentialsStep(
                 }
             }
 
+            val hasBundledOAuthClientId = oauthConfig?.defaultClientId?.isNotBlank() == true
+            val displayNamePlaceholder = email.trim().substringBefore('@').ifBlank { s.displayNamePlaceholder }
+
             item { WearFieldRow(spec, s.emailAddress, email, "name@domain.com") { editingField = AccountField.EMAIL } }
             if (useOAuth && oauthConfig != null) {
-                item {
-                    WearFieldRow(
-                        spec = spec,
-                        label = s.oauthClientId,
-                        value = oauthClientId,
-                        placeholder = "Client ID"
-                    ) { editingField = AccountField.OAUTH_CLIENT_ID }
+                if (!hasBundledOAuthClientId) {
+                    item {
+                        WearFieldRow(
+                            spec = spec,
+                            label = s.oauthClientId,
+                            value = oauthClientId,
+                            placeholder = "Client ID"
+                        ) { editingField = AccountField.OAUTH_CLIENT_ID }
+                    }
                 }
             } else {
                 item {
@@ -519,7 +527,7 @@ private fun AccountCredentialsStep(
                     ) { editingField = AccountField.PASSWORD }
                 }
             }
-            item { WearFieldRow(spec, s.displayNameOptional, displayName, "HoleRord") { editingField = AccountField.DISPLAY_NAME } }
+            item { WearFieldRow(spec, s.displayNameOptional, displayName, displayNamePlaceholder) { editingField = AccountField.DISPLAY_NAME } }
 
             if (!preset.isCustom) {
                 item {
@@ -533,19 +541,19 @@ private fun AccountCredentialsStep(
                         secondaryLabel = { Text("$imapHost:$imapPort") }
                     )
                 }
-                item {
-                    OutlinedButton(
-                        onClick = onChangeProvider,
-                        transformation = SurfaceTransformation(spec),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .transformedHeight(this, spec),
-                        label = { Text(s.chooseProvider) }
-                    )
-                }
             }
 
             if (showServerFields) {
+                if (useOAuth && oauthConfig != null && hasBundledOAuthClientId) {
+                    item {
+                        WearFieldRow(
+                            spec = spec,
+                            label = s.oauthClientId,
+                            value = oauthClientId,
+                            placeholder = "Client ID"
+                        ) { editingField = AccountField.OAUTH_CLIENT_ID }
+                    }
+                }
                 item { WearFieldRow(spec, s.usernameOptional, username, email.ifBlank { "name@domain.com" }) { editingField = AccountField.USERNAME } }
                 item { WearFieldRow(spec, s.imapServer, imapHost, "imap.example.com") { editingField = AccountField.IMAP_HOST } }
                 item { WearFieldRow(spec, s.imapPort, imapPort, "993") { editingField = AccountField.IMAP_PORT } }

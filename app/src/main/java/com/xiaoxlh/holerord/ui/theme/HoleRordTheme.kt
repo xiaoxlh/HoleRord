@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.core.content.ContextCompat
 import androidx.wear.compose.material3.ColorScheme
@@ -202,6 +203,24 @@ fun resolveColorScheme(
 
 val LocalFontScaleFactor = staticCompositionLocalOf { 1.0f }
 
+private fun buildHoleRordTypography(): Typography {
+    val base = Typography()
+    return base.copy(
+        displayMedium = base.displayMedium.copy(fontWeight = FontWeight.Bold),
+        displaySmall = base.displaySmall.copy(fontWeight = FontWeight.Bold),
+        titleLarge = base.titleLarge.copy(fontWeight = FontWeight.Bold),
+        titleMedium = base.titleMedium.copy(fontWeight = FontWeight.Bold),
+        titleSmall = base.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+        labelLarge = base.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+        labelMedium = base.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+        labelSmall = base.labelSmall.copy(fontWeight = FontWeight.Medium),
+        bodyLarge = base.bodyLarge.copy(fontWeight = FontWeight.Normal),
+        bodyMedium = base.bodyMedium.copy(fontWeight = FontWeight.Normal),
+        bodySmall = base.bodySmall.copy(fontWeight = FontWeight.Normal),
+        bodyExtraSmall = base.bodyExtraSmall.copy(fontWeight = FontWeight.Normal)
+    )
+}
+
 /**
  * Preserves official WearM3 Expressive Roboto Flex Typography defaults and applies
  * the user's font-scale multiplier via LocalDensity so optical tracking & line heights stay accurate.
@@ -222,13 +241,14 @@ fun HoleRordTheme(
     val colorScheme = remember(context, accentMode, customAccentHex) {
         resolveColorScheme(context, accentMode, customAccentHex)
     }
+    val typography = remember { buildHoleRordTypography() }
     CompositionLocalProvider(
         LocalFontScaleFactor provides clampedScale,
         LocalDensity provides scaledDensity
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = Typography(),
+            typography = typography,
             content = content
         )
     }

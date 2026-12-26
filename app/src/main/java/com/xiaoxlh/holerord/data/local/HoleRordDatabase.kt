@@ -511,9 +511,66 @@ class HoleRordDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
         ).use { c -> buildList { while (c.moveToNext()) add(c.toMessage()) } }
     }
 
+    fun getStorageCounts(): Triple<Int, Int, Int> {
+        val db = readableDatabase
+        val messageCount = db.rawQuery("SELECT COUNT(*) FROM messages", null).use { c ->
+            if (c.moveToFirst()) c.getInt(0) else 0
+        }
+        val bodyLoadedCount = db.rawQuery("SELECT COUNT(*) FROM messages WHERE is_body_loaded = 1", null).use { c ->
+            if (c.moveToFirst()) c.getInt(0) else 0
+        }
+        val draftCount = db.rawQuery("SELECT COUNT(*) FROM drafts", null).use { c ->
+            if (c.moveToFirst()) c.getInt(0) else 0
+        }
+        return Triple(messageCount, bodyLoadedCount, draftCount)
+    }
+
+    fun clearLoadedBodies() {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.execSQL(
+                """
+                DELETE FROM attachments
+                WHERE message_id IN (
+                    SELECT id FROM messages
+                    WHERE is_body_loaded = 1
+                      AND account_id IN (SELECT id FROM accounts WHERE is_demo = 0)
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                UPDATE messages
+                SET text_body = '', html_body = '', is_body_loaded = 0
+                WHERE is_body_loaded = 1
+                  AND account_id IN (SELECT id FROM accounts WHERE is_demo = 0)
+                """.trimIndent()
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     fun clearCachedMessages() {
-        writableDatabase.delete("messages", null, null)
-        writableDatabase.execSQL("UPDATE folders SET unread_count = 0")
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.execSQL("DELETE FROM messages WHERE account_id IN (SELECT id FROM accounts WHERE is_demo = 0)")
+            db.execSQL("UPDATE folders SET unread_count = 0 WHERE account_id IN (SELECT id FROM accounts WHERE is_demo = 0)")
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun clearAllDrafts() {
+        writableDatabase.delete("drafts", null, null)
+    }
+
+    fun vacuum() {
+        runCatching { writableDatabase.execSQL("VACUUM") }
     }
 
     // ── Drafts ──────────────────────────────────────────────────────────────────
@@ -622,8 +679,8 @@ class HoleRordDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
         val snippet: String
     )
 
-    private companion object {
+    companion object {
         const val DB_NAME = "holerord_mail.db"
-        const val DB_VERSION = 1
+        private const val DB_VERSION = 1
     }
 }

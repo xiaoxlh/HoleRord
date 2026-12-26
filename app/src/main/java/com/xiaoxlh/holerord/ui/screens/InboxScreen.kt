@@ -1,9 +1,9 @@
 package com.xiaoxlh.holerord.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,11 +12,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,8 +46,8 @@ import com.xiaoxlh.holerord.data.model.DraftMessage
 import com.xiaoxlh.holerord.data.model.FolderRole
 import com.xiaoxlh.holerord.data.model.MailFolder
 import com.xiaoxlh.holerord.data.model.MailMessage
-import com.xiaoxlh.holerord.ui.components.AdaptiveEdgeAction
 import com.xiaoxlh.holerord.ui.components.AdaptiveScreenScaffold
+import com.xiaoxlh.holerord.ui.components.SpamWarningBanner
 import com.xiaoxlh.holerord.ui.components.StatusBanner
 import com.xiaoxlh.holerord.ui.components.UnreadDot
 import com.xiaoxlh.holerord.ui.components.rememberFormattedShortTime
@@ -77,15 +81,7 @@ fun InboxScreen(
 
     AdaptiveScreenScaffold(
         metrics = metrics,
-        scrollState = listState,
-        edgeButton = {
-            AdaptiveEdgeAction(
-                metrics = metrics,
-                label = s.compose,
-                iconRes = R.drawable.ic_edit,
-                onClick = onCompose
-            )
-        }
+        scrollState = listState
     ) { contentPadding ->
         TransformingLazyColumn(
             state = listState,
@@ -102,12 +98,38 @@ fun InboxScreen(
                         .fillMaxWidth()
                         .transformedHeight(this, spec)
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = folderTitle,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable(role = Role.Button, onClick = onOpenFolders)
+                            .padding(horizontal = 10.dp, vertical = 3.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_folder),
+                                contentDescription = s.folders,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = folderTitle,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.width(2.dp))
+                            Icon(
+                                painter = painterResource(R.drawable.ic_chevron_down),
+                                contentDescription = null,
+                                tint = HoleRordColors.OnSurfaceVariant,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
                         val subtitle = when {
                             state.isSyncing -> s.syncing
                             unread > 0 -> s.unreadCount(unread)
@@ -118,6 +140,7 @@ fun InboxScreen(
                             Text(
                                 text = subtitle,
                                 style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (unread > 0 && !state.isSyncing) FontWeight.SemiBold else FontWeight.Normal,
                                 color = if (unread > 0 && !state.isSyncing) {
                                     MaterialTheme.colorScheme.primary
                                 } else {
@@ -131,11 +154,16 @@ fun InboxScreen(
                 }
             }
 
-            // WearM3 Expressive ButtonGroup for quick mailbox actions
+            // WearM3 Expressive 3-icon ButtonGroup: Compose (soft tonal accent), Search, Refresh
             item {
-                val fInteraction = remember { MutableInteractionSource() }
+                val cInteraction = remember { MutableInteractionSource() }
                 val sInteraction = remember { MutableInteractionSource() }
                 val rInteraction = remember { MutableInteractionSource() }
+                val composeIconTint = if (MaterialTheme.colorScheme.primary.luminance() < 0.18f) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.primary
+                }
                 ButtonGroup(
                     transformation = SurfaceTransformation(spec),
                     modifier = Modifier
@@ -143,17 +171,17 @@ fun InboxScreen(
                         .transformedHeight(this, spec)
                 ) {
                     FilledTonalIconButton(
-                        onClick = onOpenFolders,
-                        interactionSource = fInteraction,
+                        onClick = onCompose,
+                        interactionSource = cInteraction,
                         modifier = Modifier
                             .weight(1f)
-                            .animateWidth(fInteraction),
+                            .animateWidth(cInteraction),
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = HoleRordColors.Surface,
-                            contentColor = HoleRordColors.OnSurface
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = composeIconTint
                         )
                     ) {
-                        Icon(painterResource(R.drawable.ic_folder), contentDescription = s.folders, modifier = Modifier.size(18.dp))
+                        Icon(painterResource(R.drawable.ic_edit), contentDescription = s.compose, modifier = Modifier.size(18.dp))
                     }
                     FilledTonalIconButton(
                         onClick = onOpenSearch,
@@ -189,14 +217,24 @@ fun InboxScreen(
                 }
             }
 
+            if (state.activeFolder?.role == FolderRole.SPAM) {
+                item(key = "spam_risk_banner") {
+                    SpamWarningBanner(
+                        spec = spec,
+                        title = s.spamRiskTitle,
+                        body = s.spamRiskBody
+                    )
+                }
+            }
+
             state.errorBanner?.let { err ->
                 item {
-                    StatusBanner(text = err, isError = true, onDismiss = onDismissBanner)
+                    StatusBanner(spec = spec, text = err, isError = true, onDismiss = onDismissBanner)
                 }
             }
             state.statusNotice?.let { notice ->
                 item {
-                    StatusBanner(text = notice, isError = false, onDismiss = onDismissBanner)
+                    StatusBanner(spec = spec, text = notice, isError = false, onDismiss = onDismissBanner)
                 }
             }
 
@@ -279,7 +317,10 @@ fun InboxScreen(
                                     )
                                     Spacer(Modifier.width(3.dp))
                                 }
-                                Text(timeLabel)
+                                Text(
+                                    text = timeLabel,
+                                    fontWeight = if (msg.isRead) FontWeight.Normal else FontWeight.SemiBold
+                                )
                             }
                         },
                         title = {
@@ -290,7 +331,7 @@ fun InboxScreen(
                                 }
                                 Text(
                                     text = msg.senderLabel,
-                                    fontWeight = if (msg.isRead) FontWeight.Normal else FontWeight.SemiBold,
+                                    fontWeight = if (msg.isRead) FontWeight.Medium else FontWeight.Bold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -308,8 +349,8 @@ fun InboxScreen(
                     ) {
                         Text(
                             text = msg.subject.ifBlank { s.noSubject },
-                            color = HoleRordColors.OnSurface,
-                            fontWeight = if (msg.isRead) FontWeight.Normal else FontWeight.Medium,
+                            color = if (msg.isRead) HoleRordColors.OnSurface.copy(alpha = 0.88f) else HoleRordColors.OnSurface,
+                            fontWeight = if (msg.isRead) FontWeight.Normal else FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

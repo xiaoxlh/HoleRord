@@ -8,12 +8,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
-import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.Icon
@@ -84,15 +84,17 @@ fun FoldersScreen(
                 items(accounts, key = { "acct_${it.id}" }) { acct ->
                     val selected = acct.id == activeAccount?.id
                     if (selected) {
-                        Button(
+                        FilledTonalButton(
                             onClick = { onSelectAccount(acct) },
                             transformation = SurfaceTransformation(spec),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .transformedHeight(this, spec),
-                            colors = ButtonDefaults.buttonColors(
+                            colors = ButtonDefaults.filledTonalButtonColors(
                                 containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                secondaryContentColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                                iconColor = MaterialTheme.colorScheme.primary
                             ),
                             icon = {
                                 Icon(
@@ -102,7 +104,7 @@ fun FoldersScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                             },
-                            label = { Text(acct.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            label = { Text(acct.label, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             secondaryLabel = { Text(acct.email, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         )
                     } else {
@@ -113,7 +115,7 @@ fun FoldersScreen(
                                 .fillMaxWidth()
                                 .transformedHeight(this, spec),
                             icon = { Icon(painterResource(R.drawable.ic_person), null, modifier = Modifier.size(18.dp)) },
-                            label = { Text(acct.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            label = { Text(acct.label, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             secondaryLabel = { Text(acct.email, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         )
                     }
@@ -160,12 +162,13 @@ fun FoldersScreen(
                     label = {
                         Text(
                             text = localizedFolderName(folder, s),
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     },
                     secondaryLabel = if (badge > 0) {
-                        { Text(s.unreadCount(badge), color = MaterialTheme.colorScheme.primary) }
+                        { Text(s.unreadCount(badge), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary) }
                     } else null
                 )
             }

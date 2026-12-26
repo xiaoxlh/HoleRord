@@ -76,7 +76,7 @@ fun OAuthDeviceLoginScreen(
             }
 
             errorMessage?.let { err ->
-                item { StatusBanner(text = err, isError = true, onDismiss = onCancel) }
+                item { StatusBanner(spec = spec, text = err, isError = true, onDismiss = onCancel) }
             }
 
             if (errorMessage == null) {
@@ -103,7 +103,7 @@ fun OAuthDeviceLoginScreen(
                                 content = session.verificationUri,
                                 modifier = Modifier
                                     .padding(vertical = 6.dp)
-                                    .size(108.dp)
+                                    .size(112.dp)
                             )
                             Text(
                                 text = shortUrl,
@@ -111,11 +111,28 @@ fun OAuthDeviceLoginScreen(
                                 color = HoleRordColors.OnSurface,
                                 textAlign = TextAlign.Center
                             )
+                        }
+                    }
+                }
+
+                item {
+                    OutlinedCard(
+                        onClick = {},
+                        enabled = false,
+                        transformation = SurfaceTransformation(spec),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .transformedHeight(this, spec)
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                             Text(
                                 text = s.oauthEnterCode,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = HoleRordColors.OnSurfaceVariant,
-                                modifier = Modifier.padding(top = 6.dp)
+                                textAlign = TextAlign.Center
                             )
                             Text(
                                 text = session.userCode,

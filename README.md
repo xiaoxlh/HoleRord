@@ -8,7 +8,7 @@ A focused, zero-bloat mailbox client for general Android smartwatches — built 
 
 ## Download / 下载安装
 
-Prebuilt signed Release APKs (`~1.8 MB`) are published on [GitHub Releases](https://github.com/xiaoxlh/HoleRord/releases).
+Prebuilt signed Release APKs (`~2.1 MB`) are published on [GitHub Releases](https://github.com/xiaoxlh/HoleRord/releases).
 
 ## Features / 功能特性
 
@@ -25,6 +25,11 @@ Prebuilt signed Release APKs (`~1.8 MB`) are published on [GitHub Releases](http
   - **Gmail** uses App Passwords by default in release builds.
   - Single-handshake read (`BODY` + `\Seen` in one IMAP session), `BODY.PEEK` unread snippet prefetch, pagination (**Load Older Mail**), **Mark All Read**, native image attachment preview (tap to zoom) + saving to `Downloads/HoleRord/`.
   - Multi-account, folders, drafts, search (local & server), background sync (`JobScheduler`), dynamic-accent notifications with warm-start deep links, and offline SQLite cache.
+  - **4-Step Starter Onboarding / 四步引导**：Bilingual brand splash, Quick Guide (with language switch), friendly User Agreement & Privacy Policy, and Ready screen (auto-removes demo mailbox once your first real account is added).
+  - **Tappable Folder Header & Harmonious Toolbar / 顶栏切文件夹与三键工具栏**：Tap the inbox title to switch folders/accounts; spacious single-row toolbar (`Compose | Search | Refresh`) with soft tonal accent styling.
+  - **Rich Text Compose & Attachments / 富文本写信与附件**：Watch-friendly `Plain | Rich` editor with formatting chips & live preview; send attachments up to 25 MB via System or Built-in Media & File Pickers, plus separate PC ADB & On-Device Shell permission cards with selectable text and one-tap Copy.
+  - **Storage Manager & Safer Links / 存储管理与链接提示**：Detailed local storage usage & cleanup (`Settings -> Storage`), balanced Spam folder notes (accounting for provider false positives), and external link domain/safety confirmation.
+  - **Round-Screen Banner Scaling & Bold Hierarchy / 圆屏缩放与字重层级**：All reminder/status banners scale smoothly via `SurfaceTransformation` on round screens, with clear bold/semibold typography hierarchy.
 - **Security & Customization / 安全与个性化**：
   - Credentials encrypted with Android Keystore (`AES/GCM/NoPadding` 256-bit).
   - Pure OLED dark mode (`#000000`) with customizable accent colors (default `#FF5757`, 6 presets, custom `#RRGGBB`, and **Material You** wallpaper dynamic color on Android 12+).
@@ -41,7 +46,7 @@ Prebuilt signed Release APKs (`~1.8 MB`) are published on [GitHub Releases](http
 .\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
 ```
 
-Release builds enable R8 minification and resource shrinking (`~1.8 MB` APK).
+Release builds enable R8 minification and resource shrinking (`~2.1 MB` APK).
 
 ## Privacy / 隐私声明
 

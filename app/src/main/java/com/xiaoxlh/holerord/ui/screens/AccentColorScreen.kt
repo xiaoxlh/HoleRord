@@ -121,7 +121,7 @@ fun AccentColorScreen(
 
             hexError?.let { err ->
                 item {
-                    StatusBanner(text = err, isError = true, onDismiss = { hexError = null })
+                    StatusBanner(spec = spec, text = err, isError = true, onDismiss = { hexError = null })
                 }
             }
 
@@ -138,7 +138,8 @@ fun AccentColorScreen(
                     colors = if (isSelected) {
                         ButtonDefaults.filledTonalButtonColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            secondaryContentColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                         )
                     } else {
                         ButtonDefaults.filledTonalButtonColors(
@@ -179,7 +180,8 @@ fun AccentColorScreen(
                     colors = if (isSelected) {
                         ButtonDefaults.filledTonalButtonColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            secondaryContentColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                         )
                     } else {
                         ButtonDefaults.filledTonalButtonColors(

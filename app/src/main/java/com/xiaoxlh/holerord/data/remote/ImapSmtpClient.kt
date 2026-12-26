@@ -11,11 +11,14 @@ import com.xiaoxlh.holerord.data.model.MailAttachment
 import com.xiaoxlh.holerord.data.model.MailFolder
 import com.xiaoxlh.holerord.data.model.MailMessage
 import com.xiaoxlh.holerord.data.model.MailSecurity
+import com.xiaoxlh.holerord.data.model.OutgoingAttachment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Date
 import java.util.Properties
+import javax.activation.DataHandler
+import javax.activation.FileDataSource
 import javax.mail.Address
 import javax.mail.FetchProfile
 import javax.mail.Flags
@@ -27,7 +30,9 @@ import javax.mail.Session
 import javax.mail.Store
 import javax.mail.UIDFolder
 import javax.mail.internet.InternetAddress
+import javax.mail.internet.MimeBodyPart
 import javax.mail.internet.MimeMessage
+import javax.mail.internet.MimeMultipart
 import javax.mail.internet.MimeUtility
 import javax.mail.search.BodyTerm
 import javax.mail.search.FromStringTerm
@@ -362,10 +367,17 @@ class ImapSmtpClient {
         cc: String,
         subject: String,
         body: String,
+        htmlBody: String? = null,
+        attachments: List<OutgoingAttachment> = emptyList(),
         inReplyTo: String = "",
         sentFolderRemoteName: String? = null
     ) = withContext(Dispatchers.IO) {
         val session = createSmtpSession(account)
+        val hasHtml = !htmlBody.isNullOrBlank()
+        val readableAttachments = attachments.filter { att ->
+            val f = File(att.localPath)
+            f.exists() && f.isFile && f.canRead()
+        }
         val message = MimeMessage(session).apply {
             val sender = if (account.displayName.isNotBlank()) {
                 InternetAddress(account.email, account.displayName, "UTF-8")
@@ -378,13 +390,47 @@ class ImapSmtpClient {
                 setRecipients(Message.RecipientType.CC, InternetAddress.parse(cc, false))
             }
             setSubject(subject, "UTF-8")
-            setText(body, "UTF-8")
+            when {
+                readableAttachments.isNotEmpty() -> {
+                    val mixed = MimeMultipart("mixed")
+                    val contentPart = MimeBodyPart()
+                    if (hasHtml) {
+                        val alt = MimeMultipart("alternative")
+                        alt.addBodyPart(MimeBodyPart().apply { setText(body, "UTF-8") })
+                        alt.addBodyPart(MimeBodyPart().apply { setContent(htmlBody, "text/html; charset=UTF-8") })
+                        contentPart.setContent(alt)
+                    } else {
+                        contentPart.setText(body, "UTF-8")
+                    }
+                    mixed.addBodyPart(contentPart)
+                    for (att in readableAttachments) {
+                        val file = File(att.localPath)
+                        val attPart = MimeBodyPart().apply {
+                            dataHandler = DataHandler(FileDataSource(file))
+                            fileName = MimeUtility.encodeText(att.fileName, "UTF-8", "B")
+                            disposition = Part.ATTACHMENT
+                        }
+                        mixed.addBodyPart(attPart)
+                    }
+                    setContent(mixed)
+                }
+                hasHtml -> {
+                    val alt = MimeMultipart("alternative")
+                    alt.addBodyPart(MimeBodyPart().apply { setText(body, "UTF-8") })
+                    alt.addBodyPart(MimeBodyPart().apply { setContent(htmlBody, "text/html; charset=UTF-8") })
+                    setContent(alt)
+                }
+                else -> {
+                    setText(body, "UTF-8")
+                }
+            }
             sentDate = Date()
             if (inReplyTo.isNotBlank()) {
                 setHeader("In-Reply-To", inReplyTo)
                 setHeader("References", inReplyTo)
             }
             setFlag(Flags.Flag.SEEN, true)
+            saveChanges()
         }
 
         val protocol = if (account.smtpSecurity == MailSecurity.SSL_TLS) "smtps" else "smtp"

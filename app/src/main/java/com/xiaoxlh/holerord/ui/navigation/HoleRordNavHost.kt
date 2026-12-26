@@ -18,8 +18,8 @@ import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.CircularProgressIndicator
 import androidx.wear.compose.material3.TimeText
 import com.xiaoxlh.holerord.NotificationTarget
+import com.xiaoxlh.holerord.data.model.FolderRole
 import com.xiaoxlh.holerord.data.model.MailMessage
-import com.xiaoxlh.holerord.ui.i18n.appStrings
 import com.xiaoxlh.holerord.ui.screens.AboutScreen
 import com.xiaoxlh.holerord.ui.screens.AccentColorScreen
 import com.xiaoxlh.holerord.ui.screens.AccountsScreen
@@ -35,6 +35,7 @@ import com.xiaoxlh.holerord.ui.screens.StarterBrandScreen
 import com.xiaoxlh.holerord.ui.screens.StarterGuideScreen
 import com.xiaoxlh.holerord.ui.screens.StarterReadyScreen
 import com.xiaoxlh.holerord.ui.screens.StarterTermsScreen
+import com.xiaoxlh.holerord.ui.screens.StorageScreen
 import com.xiaoxlh.holerord.ui.theme.HoleRordColors
 import com.xiaoxlh.holerord.ui.theme.rememberWatchMetrics
 import com.xiaoxlh.holerord.vm.HoleRordController
@@ -49,7 +50,6 @@ fun HoleRordNavHost(
 ) {
     val state by controller.uiState.collectAsState()
     val metrics = rememberWatchMetrics()
-    val s = appStrings()
 
     if (!state.isReady) {
         Box(
@@ -146,8 +146,7 @@ fun HoleRordNavHost(
                     onPush = ::push,
                     onPop = ::pop,
                     onReplaceAll = ::replaceAll,
-                    onExitApp = onExitApp,
-                    cacheClearedNotice = s.cacheCleared
+                    onExitApp = onExitApp
                 )
             }
         } else {
@@ -171,8 +170,7 @@ fun HoleRordNavHost(
                     onPush = ::push,
                     onPop = ::pop,
                     onReplaceAll = ::replaceAll,
-                    onExitApp = onExitApp,
-                    cacheClearedNotice = s.cacheCleared
+                    onExitApp = onExitApp
                 )
             }
         }
@@ -188,8 +186,7 @@ private fun RenderRoute(
     onPush: (Route) -> Unit,
     onPop: () -> Unit,
     onReplaceAll: (Route) -> Unit,
-    onExitApp: () -> Unit,
-    cacheClearedNotice: String
+    onExitApp: () -> Unit
 ) {
     when (route) {
         Route.StarterBrand -> StarterBrandScreen(
@@ -255,27 +252,38 @@ private fun RenderRoute(
             onDismissBanner = controller::clearBanner
         )
 
-        is Route.Reader -> MessageReaderScreen(
-            metrics = metrics,
-            message = state.readerMessage?.takeIf { it.id == route.messageId } ?: state.readerMessage,
-            attachments = state.readerAttachments,
-            isLoading = state.isLoadingReader,
-            onReply = { msg -> onPush(replyRoute(msg, replyAll = false, selfEmail = state.activeAccount?.email.orEmpty())) },
-            onReplyAll = { msg -> onPush(replyRoute(msg, replyAll = true, selfEmail = state.activeAccount?.email.orEmpty())) },
-            onForward = { msg -> onPush(forwardRoute(msg)) },
-            onToggleStar = controller::toggleStar,
-            onToggleRead = controller::toggleRead,
-            onArchive = { msg -> controller.archiveMessage(msg, onPop) },
-            onDelete = { msg -> controller.deleteMessage(msg, onPop) },
-            onDownloadAttachment = { msg, att, onReady, onError ->
-                controller.downloadAttachment(
-                    message = msg,
-                    attachment = att,
-                    onReady = onReady,
-                    onError = onError
-                )
+        is Route.Reader -> {
+            val readerMsg = state.readerMessage?.takeIf { it.id == route.messageId } ?: state.readerMessage
+            val isSpamMsg = remember(readerMsg?.folderRemoteName, state.folders) {
+                val remote = readerMsg?.folderRemoteName.orEmpty()
+                val role = state.folders.firstOrNull { it.remoteName == remote }?.role
+                    ?: FolderRole.detect(remote)
+                role == FolderRole.SPAM
             }
-        )
+            MessageReaderScreen(
+                metrics = metrics,
+                message = readerMsg,
+                attachments = state.readerAttachments,
+                isLoading = state.isLoadingReader,
+                isSpam = isSpamMsg,
+                onReply = { msg -> onPush(replyRoute(msg, replyAll = false, selfEmail = state.activeAccount?.email.orEmpty())) },
+                onReplyAll = { msg -> onPush(replyRoute(msg, replyAll = true, selfEmail = state.activeAccount?.email.orEmpty())) },
+                onForward = { msg -> onPush(forwardRoute(msg)) },
+                onToggleStar = controller::toggleStar,
+                onToggleRead = controller::toggleRead,
+                onArchive = { msg -> controller.archiveMessage(msg, onPop) },
+                onDelete = { msg -> controller.deleteMessage(msg, onPop) },
+                onComposeTo = { addr -> onPush(Route.Compose(initialTo = addr)) },
+                onDownloadAttachment = { msg, att, onReady, onError ->
+                    controller.downloadAttachment(
+                        message = msg,
+                        attachment = att,
+                        onReady = onReady,
+                        onError = onError
+                    )
+                }
+            )
+        }
 
         is Route.Compose -> ComposeScreen(
             metrics = metrics,
@@ -330,6 +338,7 @@ private fun RenderRoute(
             oauthDeviceSession = state.oauthDeviceSession,
             oauthRemainingSec = state.oauthRemainingSec,
             oauthError = state.oauthError,
+            onPickProvider = { id -> onPush(Route.AddAccount(providerId = id)) },
             onTestAndSave = controller::testAndSaveAccount,
             onStartDeviceCodeOAuth = controller::startDeviceCodeOAuth,
             onStartPkceOAuth = controller::startPkceOAuth,
@@ -346,8 +355,16 @@ private fun RenderRoute(
             onSelectFontScale = controller::setFontScale,
             onOpenAccentColor = { onPush(Route.AccentColor) },
             onManageAccounts = { onPush(Route.Accounts) },
-            onClearCache = { controller.clearCache(cacheClearedNotice) },
+            onOpenStorage = { onPush(Route.Storage) },
             onOpenAbout = { onPush(Route.About) }
+        )
+
+        Route.Storage -> StorageScreen(
+            metrics = metrics,
+            stats = state.storageStats,
+            isCleaning = state.isCleaningStorage,
+            onRefresh = controller::refreshStorageStats,
+            onClean = controller::cleanStorage
         )
 
         Route.AccentColor -> AccentColorScreen(

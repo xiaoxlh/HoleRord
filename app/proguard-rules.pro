@@ -10,3 +10,6 @@
 # Keep CNWearOverlay compatibility bridge classes
 -keep class cc.star0.wear.** { *; }
 -keep class com.google.wear.** { *; }
+
+# Keep ZXing QR code encoder so R8 minification cannot break enum lookup in release builds
+-keep class com.google.zxing.** { *; }

@@ -37,8 +37,8 @@ android {
         applicationId = "com.xiaoxlh.holerord"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         buildConfigField("String", "OUTLOOK_OAUTH_CLIENT_ID", "\"${localProp("OUTLOOK_OAUTH_CLIENT_ID")}\"")
         buildConfigField("String", "GMAIL_OAUTH_CLIENT_ID", "\"${localProp("GMAIL_OAUTH_CLIENT_ID")}\"")
         manifestPlaceholders["oauthRedirectScheme"] = "com.xiaoxlh.holerord"

@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -90,6 +91,7 @@ fun AboutScreen(
                     Text(
                         text = s.appName,
                         style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
                         color = HoleRordColors.OnSurface,
                         modifier = Modifier.padding(top = 6.dp)
                     )
@@ -198,6 +200,7 @@ fun AboutScreen(
                         Text(
                             text = s.aboutPrivacyTitle,
                             style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
@@ -235,6 +238,7 @@ private fun InfoLine(label: String, value: String) {
         Text(
             text = value,
             style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
             color = HoleRordColors.OnSurface
         )
     }

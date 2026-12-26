@@ -17,6 +17,9 @@ import com.xiaoxlh.holerord.data.model.MailAccount
 import com.xiaoxlh.holerord.data.model.MailAttachment
 import com.xiaoxlh.holerord.data.model.MailFolder
 import com.xiaoxlh.holerord.data.model.MailMessage
+import com.xiaoxlh.holerord.data.model.OutgoingAttachment
+import com.xiaoxlh.holerord.data.model.StorageCleanAction
+import com.xiaoxlh.holerord.data.model.StorageStats
 import com.xiaoxlh.holerord.data.remote.ImapSmtpClient
 import com.xiaoxlh.holerord.data.remote.OAuth2Manager
 import com.xiaoxlh.holerord.data.remote.OAuthTokenBundle
@@ -88,9 +91,17 @@ class MailRepository(
         db.getAccount(id)!!
     }
 
+    private fun removeDemoAccounts() {
+        db.getAccounts().filter { it.isDemo }.forEach {
+            vault.removeSecret(it.id)
+            db.deleteAccount(it.id)
+        }
+    }
+
     suspend fun testAndAddAccount(account: MailAccount, password: String): MailAccount =
         withContext(Dispatchers.IO) {
             client.testConnection(account, password)
+            removeDemoAccounts()
             val id = db.insertAccount(account)
             vault.saveSecret(id, password)
             val saved = db.getAccount(id)!!
@@ -105,6 +116,7 @@ class MailRepository(
     ): MailAccount = withContext(Dispatchers.IO) {
         val oauthAccount = account.copy(authType = AuthType.XOAUTH2)
         client.testConnection(oauthAccount, tokenBundle.accessToken)
+        removeDemoAccounts()
         val id = db.insertAccount(oauthAccount)
         oauth2Manager.saveTokens(id, tokenBundle)
         val saved = db.getAccount(id)!!
@@ -331,6 +343,8 @@ class MailRepository(
         cc: String,
         subject: String,
         body: String,
+        htmlBody: String? = null,
+        attachments: List<OutgoingAttachment> = emptyList(),
         inReplyTo: String = "",
         draftId: Long = 0L
     ) = withContext(Dispatchers.IO) {
@@ -353,23 +367,96 @@ class MailRepository(
                         subject = subject,
                         snippet = body.take(120),
                         textBody = body,
+                        htmlBody = htmlBody.orEmpty(),
                         sentAt = System.currentTimeMillis(),
                         isRead = true,
+                        hasAttachments = attachments.isNotEmpty(),
                         isBodyLoaded = true
                     )
                 )
             )
         } else {
             val password = resolveSecret(account)
-            client.sendEmail(account, password, to, cc, subject, body, inReplyTo, sentFolder)
+            client.sendEmail(
+                account = account,
+                password = password,
+                to = to,
+                cc = cc,
+                subject = subject,
+                body = body,
+                htmlBody = htmlBody,
+                attachments = attachments,
+                inReplyTo = inReplyTo,
+                sentFolderRemoteName = sentFolder
+            )
+        }
+        attachments.filter { it.isTempCopy }.forEach { att ->
+            runCatching { File(att.localPath).delete() }
         }
         if (draftId > 0L) {
             db.deleteDraft(draftId)
         }
     }
 
-    suspend fun clearCache() = withContext(Dispatchers.IO) {
-        db.clearCachedMessages()
-        File(context.cacheDir, "attachments").deleteRecursively()
+    suspend fun getStorageStats(): StorageStats = withContext(Dispatchers.IO) {
+        val dbFile = context.getDatabasePath(HoleRordDatabase.DB_NAME)
+        val dbBytes = listOf(
+            dbFile,
+            File("${dbFile.path}-journal"),
+            File("${dbFile.path}-wal"),
+            File("${dbFile.path}-shm")
+        ).filter { it.exists() && it.isFile }.sumOf { it.length() }
+
+        val attachmentsDir = File(context.cacheDir, "attachments")
+        val attachmentBytes = dirSize(attachmentsDir)
+        val otherCacheBytes = context.cacheDir.listFiles()
+            ?.filter { it.name != "attachments" }
+            ?.sumOf { dirSize(it) }
+            ?: 0L
+        val settingsBytes = dirSize(File(context.applicationInfo.dataDir, "shared_prefs"))
+        val (messageCount, bodyLoadedCount, draftCount) = db.getStorageCounts()
+
+        StorageStats(
+            databaseBytes = dbBytes,
+            attachmentCacheBytes = attachmentBytes,
+            otherCacheBytes = otherCacheBytes,
+            settingsBytes = settingsBytes,
+            messageCount = messageCount,
+            bodyLoadedCount = bodyLoadedCount,
+            draftCount = draftCount
+        )
+    }
+
+    suspend fun cleanStorage(action: StorageCleanAction) = withContext(Dispatchers.IO) {
+        val attachmentsDir = File(context.cacheDir, "attachments")
+        when (action) {
+            StorageCleanAction.ATTACHMENT_CACHE -> {
+                attachmentsDir.deleteRecursively()
+            }
+            StorageCleanAction.OTHER_CACHE -> {
+                context.cacheDir.listFiles()
+                    ?.filter { it.name != "attachments" }
+                    ?.forEach { it.deleteRecursively() }
+            }
+            StorageCleanAction.MESSAGE_BODIES -> {
+                db.clearLoadedBodies()
+                attachmentsDir.deleteRecursively()
+                db.vacuum()
+            }
+            StorageCleanAction.ALL_MAIL -> {
+                db.clearCachedMessages()
+                attachmentsDir.deleteRecursively()
+                db.vacuum()
+            }
+            StorageCleanAction.DRAFTS -> {
+                db.clearAllDrafts()
+                db.vacuum()
+            }
+        }
+    }
+
+    private fun dirSize(f: File): Long {
+        if (!f.exists()) return 0L
+        return f.walkBottomUp().filter { it.isFile }.sumOf { it.length() }
     }
 }
