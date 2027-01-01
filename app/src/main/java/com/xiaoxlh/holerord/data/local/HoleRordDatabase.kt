@@ -13,6 +13,7 @@ import com.xiaoxlh.holerord.data.model.MailAttachment
 import com.xiaoxlh.holerord.data.model.MailFolder
 import com.xiaoxlh.holerord.data.model.MailMessage
 import com.xiaoxlh.holerord.data.model.MailSecurity
+import com.xiaoxlh.holerord.data.remote.RichHtmlParser
 
 class HoleRordDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
 
@@ -290,6 +291,29 @@ class HoleRordDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
             buildSet { while (c.moveToNext()) add(c.getLong(0)) }
         }
 
+    fun getCleanSnippetUids(accountId: Long, folderRemoteName: String): Set<Long> =
+        readableDatabase.rawQuery(
+            "SELECT uid, snippet, is_body_loaded FROM messages WHERE account_id = ? AND folder_remote_name = ?",
+            arrayOf(accountId.toString(), folderRemoteName)
+        ).use { c ->
+            buildSet {
+                while (c.moveToNext()) {
+                    val uid = c.getLong(0)
+                    val snippet = c.getString(1)
+                    val bodyLoaded = c.getInt(2) == 1
+                    val isDirty = snippet.isBlank() ||
+                        RichHtmlParser.looksLikeHtml(snippet) ||
+                        RichHtmlParser.looksLikeCssNoise(snippet) ||
+                        snippet.contains("<!--") ||
+                        snippet.contains("&nbsp;", ignoreCase = true) ||
+                        snippet.contains("&zwnj;", ignoreCase = true)
+                    if (!isDirty || (bodyLoaded && snippet.isNotBlank() && !RichHtmlParser.looksLikeHtml(snippet))) {
+                        add(uid)
+                    }
+                }
+            }
+        }
+
     /**
      * Upserts synced message headers while preserving any already-downloaded bodies.
      * Returns newly inserted unread messages (useful for new-mail notifications).
@@ -329,7 +353,12 @@ class HoleRordDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
                         put("to_addresses", msg.toAddresses)
                         put("cc_addresses", msg.ccAddresses)
                         put("subject", msg.subject)
-                        put("snippet", if (msg.snippet.isNotBlank()) msg.snippet else existing.snippet)
+                        val cleanSnippet = if (msg.snippet.isNotBlank()) {
+                            RichHtmlParser.makeSnippetFromRaw(msg.snippet, isHtml = false)
+                        } else {
+                            RichHtmlParser.sanitizeCachedSnippet(existing.snippet, existing.htmlBody, existing.textBody)
+                        }
+                        put("snippet", cleanSnippet)
                         put("sent_at", msg.sentAt)
                         put("is_read", if (msg.isRead) 1 else 0)
                         put("is_starred", if (msg.isStarred) 1 else 0)
@@ -352,7 +381,7 @@ class HoleRordDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
                         put("to_addresses", msg.toAddresses)
                         put("cc_addresses", msg.ccAddresses)
                         put("subject", msg.subject)
-                        put("snippet", msg.snippet)
+                        put("snippet", RichHtmlParser.makeSnippetFromRaw(msg.snippet, isHtml = false))
                         put("text_body", msg.textBody)
                         put("html_body", msg.htmlBody)
                         put("sent_at", msg.sentAt)
@@ -650,26 +679,32 @@ class HoleRordDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
         uidValidity = getLong(getColumnIndexOrThrow("uid_validity"))
     )
 
-    private fun Cursor.toMessage() = MailMessage(
-        id = getLong(getColumnIndexOrThrow("id")),
-        accountId = getLong(getColumnIndexOrThrow("account_id")),
-        folderRemoteName = getString(getColumnIndexOrThrow("folder_remote_name")),
-        uid = getLong(getColumnIndexOrThrow("uid")),
-        messageIdHeader = getString(getColumnIndexOrThrow("message_id_header")),
-        fromName = getString(getColumnIndexOrThrow("from_name")),
-        fromEmail = getString(getColumnIndexOrThrow("from_email")),
-        toAddresses = getString(getColumnIndexOrThrow("to_addresses")),
-        ccAddresses = getString(getColumnIndexOrThrow("cc_addresses")),
-        subject = getString(getColumnIndexOrThrow("subject")),
-        snippet = getString(getColumnIndexOrThrow("snippet")),
-        textBody = getString(getColumnIndexOrThrow("text_body")),
-        htmlBody = getString(getColumnIndexOrThrow("html_body")),
-        sentAt = getLong(getColumnIndexOrThrow("sent_at")),
-        isRead = getInt(getColumnIndexOrThrow("is_read")) == 1,
-        isStarred = getInt(getColumnIndexOrThrow("is_starred")) == 1,
-        hasAttachments = getInt(getColumnIndexOrThrow("has_attachments")) == 1,
-        isBodyLoaded = getInt(getColumnIndexOrThrow("is_body_loaded")) == 1
-    )
+    private fun Cursor.toMessage(): MailMessage {
+        val rawSnippet = getString(getColumnIndexOrThrow("snippet"))
+        val textBody = getString(getColumnIndexOrThrow("text_body"))
+        val htmlBody = getString(getColumnIndexOrThrow("html_body"))
+        val cleanSnippet = RichHtmlParser.sanitizeCachedSnippet(rawSnippet, htmlBody, textBody)
+        return MailMessage(
+            id = getLong(getColumnIndexOrThrow("id")),
+            accountId = getLong(getColumnIndexOrThrow("account_id")),
+            folderRemoteName = getString(getColumnIndexOrThrow("folder_remote_name")),
+            uid = getLong(getColumnIndexOrThrow("uid")),
+            messageIdHeader = getString(getColumnIndexOrThrow("message_id_header")),
+            fromName = getString(getColumnIndexOrThrow("from_name")),
+            fromEmail = getString(getColumnIndexOrThrow("from_email")),
+            toAddresses = getString(getColumnIndexOrThrow("to_addresses")),
+            ccAddresses = getString(getColumnIndexOrThrow("cc_addresses")),
+            subject = getString(getColumnIndexOrThrow("subject")),
+            snippet = cleanSnippet,
+            textBody = textBody,
+            htmlBody = htmlBody,
+            sentAt = getLong(getColumnIndexOrThrow("sent_at")),
+            isRead = getInt(getColumnIndexOrThrow("is_read")) == 1,
+            isStarred = getInt(getColumnIndexOrThrow("is_starred")) == 1,
+            hasAttachments = getInt(getColumnIndexOrThrow("has_attachments")) == 1,
+            isBodyLoaded = getInt(getColumnIndexOrThrow("is_body_loaded")) == 1
+        )
+    }
 
     private data class ExistingBody(
         val id: Long,

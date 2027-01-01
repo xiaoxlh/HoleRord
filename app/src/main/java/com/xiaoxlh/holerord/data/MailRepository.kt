@@ -152,13 +152,13 @@ class MailRepository(
         if (account.isDemo) return@withContext emptyList()
         val password = resolveSecret(account)
         val limit = settingsStore.settings.value.maxCachedPerFolder
-        val existingUids = db.getExistingUids(account.id, folderRemoteName)
+        val existingCleanUids = db.getCleanSnippetUids(account.id, folderRemoteName)
         val headers = client.fetchFolderHeaders(
             account = account,
             password = password,
             folderRemoteName = folderRemoteName,
             limit = limit,
-            skipSnippetUids = existingUids
+            skipSnippetUids = existingCleanUids
         )
         val newlyInserted = db.upsertSyncedMessages(
             accountId = account.id,

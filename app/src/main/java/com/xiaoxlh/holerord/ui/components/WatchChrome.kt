@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -614,13 +615,18 @@ private fun spansToAnnotatedString(
     }
 }
 
+val LocalClockMillis = staticCompositionLocalOf<() -> Long> { { System.currentTimeMillis() } }
+
 @Composable
-fun rememberFormattedShortTime(timestamp: Long): String = remember(timestamp) {
-    formatShortTime(timestamp)
+fun rememberFormattedShortTime(timestamp: Long): String {
+    val nowMillis = LocalClockMillis.current()
+    return remember(timestamp, nowMillis) {
+        formatShortTime(timestamp, nowMillis)
+    }
 }
 
-fun formatShortTime(timestamp: Long): String {
-    val now = Calendar.getInstance()
+fun formatShortTime(timestamp: Long, nowMillis: Long = System.currentTimeMillis()): String {
+    val now = Calendar.getInstance().apply { timeInMillis = nowMillis }
     val target = Calendar.getInstance().apply { timeInMillis = timestamp }
     val sameDay = now.get(Calendar.YEAR) == target.get(Calendar.YEAR) &&
         now.get(Calendar.DAY_OF_YEAR) == target.get(Calendar.DAY_OF_YEAR)

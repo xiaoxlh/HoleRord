@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.cnwearoverlay)
+    alias(libs.plugins.roborazzi)
 }
 
 val localProps = Properties().apply {
@@ -37,8 +38,8 @@ android {
         applicationId = "com.xiaoxlh.holerord"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.0.0"
+        versionCode = 4
+        versionName = "1.0.1-preview.1"
         buildConfigField("String", "OUTLOOK_OAUTH_CLIENT_ID", "\"${localProp("OUTLOOK_OAUTH_CLIENT_ID")}\"")
         buildConfigField("String", "GMAIL_OAUTH_CLIENT_ID", "\"${localProp("GMAIL_OAUTH_CLIENT_ID")}\"")
         manifestPlaceholders["oauthRedirectScheme"] = "com.xiaoxlh.holerord"
@@ -87,6 +88,15 @@ android {
         buildConfig = true
     }
 
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all {
+                it.jvmArgs("--add-opens=java.base/java.nio=ALL-UNNAMED")
+            }
+        }
+    }
+
     packaging {
         resources {
             excludes += listOf(
@@ -125,4 +135,16 @@ dependencies {
     implementation(libs.zxing.core)
 
     testImplementation(libs.junit)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    testImplementation(libs.roborazzi.junit.rule)
+}
+
+roborazzi {
+    outputDir.set(file("src/test/snapshots"))
+    @OptIn(com.github.takahirom.roborazzi.ExperimentalRoborazziApi::class)
+    separateOutputDirs.set(true)
 }

@@ -31,16 +31,43 @@ data class ParsedRichMail(
 
 object RichHtmlParser {
 
-    private val stripInvisibleRegex = Regex(
-        "<(head|style|script|title|noscript|svg)[^>]*>[\\s\\S]*?</\\1>",
-        setOf(RegexOption.IGNORE_CASE)
+    private val commentRegex = Regex("<!--[\\s\\S]*?(?:-->|$)")
+    private val conditionalMarkerRegex = Regex("<!\\[\\s*(?:if[^\\]]*|endif)\\s*\\]>", RegexOption.IGNORE_CASE)
+    private val declarationRegex = Regex(
+        "<!DOCTYPE[^>]*>|<\\?[\\s\\S]*?\\?>|<!\\[CDATA\\[[\\s\\S]*?\\]\\]>",
+        RegexOption.IGNORE_CASE
     )
-    private val commentRegex = Regex("<!--[\\s\\S]*?-->")
-    private val tagRegex = Regex("<(/?)([a-zA-Z0-9]+)([^>]*)>", RegexOption.DOT_MATCHES_ALL)
+    private val stripInvisibleRegex = Regex(
+        "<(head|style|script|title|noscript|svg|xml|object|iframe)(?:\\s[^>]*)?>[\\s\\S]*?(?:</\\1\\s*>|$)",
+        RegexOption.IGNORE_CASE
+    )
+    private val tagRegex = Regex(
+        "<(/?)([a-zA-Z][a-zA-Z0-9:_-]*)((?:\"[^\"]*\"|'[^']*'|[^>\"'])*)/?>",
+        RegexOption.DOT_MATCHES_ALL
+    )
+    private val trailingTruncatedTagRegex = Regex("<[a-zA-Z/!?][^>]*$")
     private val hrefRegex = Regex("href\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))", RegexOption.IGNORE_CASE)
     private val numericDecEntity = Regex("&#(\\d+);")
     private val numericHexEntity = Regex("&#x([0-9a-fA-F]+);", RegexOption.IGNORE_CASE)
+    private val zeroWidthRegex = Regex("[\\u200B-\\u200D\\u2060\\uFEFF\\u034F\\u00AD]+")
     private val multiSpaceRegex = Regex("[ \\t\\x0B\\f\\r]+")
+    private val htmlHintRegex = Regex(
+        "<!doctype\\s+html|<\\s*/?\\s*(?:html|head|body|style|script|meta|link|div|span|table|tbody|thead|tr|td|th|p|br|hr|img|font|center|section|article|header|footer|blockquote|ul|ol|li|h[1-6]|o:p|v:[a-z]+|w:[a-z]+)(?:[\\s/>]|$)|<\\s*a\\s+[^>]*href\\s*=|<!--",
+        RegexOption.IGNORE_CASE
+    )
+    private val dirtyEntityRegex = Regex("&(?:nbsp|zwnj|zwj|shy|lt|gt|quot|amp|#847|#160|#x200c|#x200b|#x034f);", RegexOption.IGNORE_CASE)
+    private val cssBlockRegex = Regex(
+        "@media[^{]+\\{[\\s\\S]*?(?:\\}\\s*\\}|$)|(?:^|[\\s;}])[.#@a-zA-Z0-9_*,\\s>+~:-]{1,80}\\{[^}]*:[^}]*(?:\\}|$)"
+    )
+
+    fun looksLikeCssNoise(text: String): Boolean =
+        text.contains('{') && cssBlockRegex.containsMatchIn(text)
+
+    fun looksLikeHtml(text: String): Boolean {
+        if (text.isBlank()) return false
+        if (htmlHintRegex.containsMatchIn(text)) return true
+        return tagRegex.findAll(text).take(2).count() >= 2
+    }
 
     fun parse(html: String): ParsedRichMail {
         if (html.isBlank()) {
@@ -49,7 +76,10 @@ object RichHtmlParser {
 
         val cleaned = html
             .replace(commentRegex, "")
+            .replace(conditionalMarkerRegex, "")
+            .replace(declarationRegex, "")
             .replace(stripInvisibleRegex, "")
+            .replace(trailingTruncatedTagRegex, "")
 
         val blocks = mutableListOf<RichBlock>()
         val links = linkedMapOf<String, String>() // url -> label
@@ -82,7 +112,7 @@ object RichHtmlParser {
         }
 
         fun appendText(raw: String) {
-            val decoded = decodeEntities(raw)
+            val decoded = decodeEntities(raw).replace(zeroWidthRegex, "")
             val collapsed = if (codeDepth > 0) decoded else decoded.replace('\n', ' ').replace(multiSpaceRegex, " ")
             if (collapsed.isEmpty()) return
             if (currentSpans.isEmpty() && collapsed.isBlank()) return
@@ -183,9 +213,71 @@ object RichHtmlParser {
 
     fun toPlainText(html: String): String = parse(html).plainText
 
-    fun makeSnippet(text: String, maxChars: Int = 140): String {
-        val compact = text.replace(Regex("\\s+"), " ").trim()
+    fun makeSnippetFromRaw(raw: String, isHtml: Boolean = false, maxChars: Int = 140): String {
+        if (raw.isBlank()) return ""
+        val treatAsHtml = isHtml || looksLikeHtml(raw)
+        var candidate = if (treatAsHtml) {
+            toPlainText(raw)
+        } else {
+            val decoded = if (raw.contains('&')) decodeEntities(raw) else raw
+            if (looksLikeHtml(decoded)) toPlainText(decoded) else decoded
+        }
+
+        if (looksLikeHtml(candidate) || candidate.contains("<!--")) {
+            candidate = candidate
+                .replace(commentRegex, "")
+                .replace(conditionalMarkerRegex, "")
+                .replace(declarationRegex, "")
+                .replace(stripInvisibleRegex, "")
+                .replace(tagRegex, " ")
+                .replace(trailingTruncatedTagRegex, "")
+            candidate = decodeEntities(candidate)
+        }
+
+        val compact = candidate
+            .replace(zeroWidthRegex, "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
         return if (compact.length <= maxChars) compact else compact.take(maxChars - 1).trimEnd() + "…"
+    }
+
+    fun makeSnippet(text: String, maxChars: Int = 140): String =
+        makeSnippetFromRaw(text, isHtml = false, maxChars = maxChars)
+
+    fun sanitizeCachedSnippet(
+        cachedSnippet: String,
+        htmlBody: String = "",
+        textBody: String = "",
+        maxChars: Int = 140
+    ): String {
+        val isDirty = cachedSnippet.isBlank() ||
+            looksLikeHtml(cachedSnippet) ||
+            looksLikeCssNoise(cachedSnippet) ||
+            cachedSnippet.contains("<!--") ||
+            dirtyEntityRegex.containsMatchIn(cachedSnippet) ||
+            trailingTruncatedTagRegex.containsMatchIn(cachedSnippet)
+
+        if (!isDirty) {
+            return cachedSnippet
+                .replace(zeroWidthRegex, "")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+        }
+
+        val fromText = if (textBody.isNotBlank()) {
+            makeSnippetFromRaw(textBody, isHtml = false, maxChars = maxChars)
+        } else ""
+        if (fromText.isNotBlank()) return fromText
+
+        val fromHtml = if (htmlBody.isNotBlank()) {
+            makeSnippetFromRaw(htmlBody, isHtml = true, maxChars = maxChars)
+        } else ""
+        if (fromHtml.isNotBlank()) return fromHtml
+
+        val cleanedFallback = if (looksLikeCssNoise(cachedSnippet)) {
+            cachedSnippet.replace(cssBlockRegex, " ")
+        } else cachedSnippet
+        return makeSnippetFromRaw(cleanedFallback, isHtml = true, maxChars = maxChars)
     }
 
     private fun extractHref(attrs: String): String? {
@@ -242,6 +334,9 @@ object RichHtmlParser {
         if (!input.contains('&')) return input
         var out = input
             .replace("&nbsp;", " ")
+            .replace("&zwnj;", "")
+            .replace("&zwj;", "")
+            .replace("&shy;", "")
             .replace("&amp;", "&")
             .replace("&lt;", "<")
             .replace("&gt;", ">")
@@ -252,16 +347,34 @@ object RichHtmlParser {
             .replace("&ndash;", "–")
             .replace("&hellip;", "…")
             .replace("&copy;", "©")
+            .replace("&reg;", "®")
+            .replace("&trade;", "™")
+            .replace("&laquo;", "«")
+            .replace("&raquo;", "»")
+            .replace("&lsquo;", "‘")
+            .replace("&rsquo;", "’")
+            .replace("&ldquo;", "“")
+            .replace("&rdquo;", "”")
             .replace("&bull;", "•")
 
         out = numericDecEntity.replace(out) { m ->
             val code = m.groupValues[1].toIntOrNull()
-            if (code != null && Character.isValidCodePoint(code)) String(Character.toChars(code)) else m.value
+            when {
+                code == null || !Character.isValidCodePoint(code) -> m.value
+                code == 160 -> " "
+                code == 847 || code == 173 || code == 8203 || code == 8204 || code == 8205 || code == 8288 || code == 65279 -> ""
+                else -> String(Character.toChars(code))
+            }
         }
         out = numericHexEntity.replace(out) { m ->
             val code = m.groupValues[1].toIntOrNull(16)
-            if (code != null && Character.isValidCodePoint(code)) String(Character.toChars(code)) else m.value
+            when {
+                code == null || !Character.isValidCodePoint(code) -> m.value
+                code == 0xA0 -> " "
+                code == 0x034F || code == 0xAD || code in 0x200B..0x200D || code == 0x2060 || code == 0xFEFF -> ""
+                else -> String(Character.toChars(code))
+            }
         }
-        return out
+        return out.replace(zeroWidthRegex, "")
     }
 }

@@ -209,15 +209,24 @@ class ImapSmtpClient {
                 ) {
                     runCatching { msg.setFlag(Flags.Flag.SEEN, true) }
                 }
-                val plain = when {
-                    extracted.textBody.isNotBlank() -> extracted.textBody.trim()
-                    extracted.htmlBody.isNotBlank() -> RichHtmlParser.toPlainText(extracted.htmlBody)
+                val textLooksHtml = extracted.textBody.isNotBlank() &&
+                    RichHtmlParser.looksLikeHtml(extracted.textBody)
+                val effectiveHtml = when {
+                    extracted.htmlBody.isNotBlank() -> extracted.htmlBody
+                    textLooksHtml -> extracted.textBody
                     else -> ""
                 }
+                val plain = when {
+                    extracted.textBody.isNotBlank() && !textLooksHtml -> extracted.textBody.trim()
+                    effectiveHtml.isNotBlank() -> RichHtmlParser.toPlainText(effectiveHtml)
+                    else -> ""
+                }
+                val snippet = RichHtmlParser.makeSnippetFromRaw(plain, isHtml = false)
+                    .ifBlank { RichHtmlParser.makeSnippetFromRaw(effectiveHtml, isHtml = true) }
                 LoadedMessageBody(
                     textBody = plain,
-                    htmlBody = extracted.htmlBody,
-                    snippet = RichHtmlParser.makeSnippet(plain),
+                    htmlBody = effectiveHtml,
+                    snippet = snippet,
                     attachments = extracted.attachments
                 )
             } finally {
@@ -575,20 +584,20 @@ class ImapSmtpClient {
     }
 
     /**
-     * Lightweight BODY.PEEK preview fetch: reads at most 4096 bytes of the first text/html body part
-     * without setting \Seen on the server.
+     * Lightweight BODY.PEEK preview fetch: reads up to 32 KB of the first text/html body part
+     * without setting \Seen on the server, falling back to text/html if text/plain is empty.
      */
     private fun peekSnippet(msg: Message): String {
         (msg as? IMAPMessage)?.peek = true
         var plainPart: Part? = null
         var htmlPart: Part? = null
 
-        fun findTextPart(current: Part, depth: Int) {
-            if (depth > 4 || (plainPart != null)) return
+        fun findTextParts(current: Part, depth: Int) {
+            if (depth > 4 || (plainPart != null && htmlPart != null)) return
             val disposition = current.disposition?.lowercase().orEmpty()
             if (disposition == Part.ATTACHMENT) return
             when {
-                current.isMimeType("text/plain") -> {
+                current.isMimeType("text/plain") && plainPart == null -> {
                     plainPart = current
                 }
                 current.isMimeType("text/html") && htmlPart == null -> {
@@ -597,17 +606,20 @@ class ImapSmtpClient {
                 current.isMimeType("multipart/*") -> {
                     val mp = runCatching { current.content as? Multipart }.getOrNull() ?: return
                     for (i in 0 until mp.count) {
-                        val bp = mp.getBodyPart(i)
-                        findTextPart(bp, depth + 1)
-                        if (plainPart != null) return
+                        findTextParts(mp.getBodyPart(i), depth + 1)
+                        if (plainPart != null && htmlPart != null) return
                     }
                 }
             }
         }
 
-        findTextPart(msg, 0)
-        val target = plainPart ?: htmlPart ?: return ""
-        val isHtml = plainPart == null
+        findTextParts(msg, 0)
+        val fromPlain = plainPart?.let { readPartSnippet(it, isHtml = false) }.orEmpty()
+        if (fromPlain.isNotBlank()) return fromPlain
+        return htmlPart?.let { readPartSnippet(it, isHtml = true) }.orEmpty()
+    }
+
+    private fun readPartSnippet(target: Part, isHtml: Boolean): String {
         val charset = runCatching {
             val ct = target.contentType
             val match = Regex("charset=[\"']?([^;\"'\\s]+)", RegexOption.IGNORE_CASE).find(ct)
@@ -626,8 +638,7 @@ class ImapSmtpClient {
             }
         }.getOrDefault("")
         if (raw.isBlank()) return ""
-        val text = if (isHtml) RichHtmlParser.toPlainText(raw) else raw
-        return RichHtmlParser.makeSnippet(text)
+        return RichHtmlParser.makeSnippetFromRaw(raw, isHtml = isHtml)
     }
 
     private data class ExtractedContent(
@@ -717,7 +728,7 @@ class ImapSmtpClient {
 
     companion object {
         private const val TIMEOUT_MS = "18000"
-        private const val SNIPPET_PEEK_BYTES = 4096
+        private const val SNIPPET_PEEK_BYTES = 32768
         private const val MAX_SNIPPET_PEEKS_PER_SYNC = 12
 
         internal fun buildClientIdMap(): Map<String, String> = mapOf(
